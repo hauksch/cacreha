@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useAuth } from "./auth.tsx";
-import { AdminPage } from "./pages/Admin.tsx";
+import { AdminPage } from "./pages/AdminPage.tsx";
 import { LoginPage } from "./pages/Login.tsx";
+import { ReportingPage } from "./pages/ReportingPage.tsx";
 import { WorklistPage } from "./pages/Worklist.tsx";
 
 export function App() {
@@ -34,7 +35,10 @@ export function App() {
         </span>
         {user.role !== "system" && <button onClick={() => navigate("/")}>Vorgänge</button>}
         {(user.role === "admin" || user.role === "teamleader") && (
-          <button onClick={() => navigate("/admin")}>Verwaltung</button>
+          <>
+            <button onClick={() => navigate("/reporting")}>Auswertung</button>
+            <button onClick={() => navigate("/admin")}>Verwaltung</button>
+          </>
         )}
         <button onClick={() => void logout().then(() => navigate("/login"))}>Abmelden</button>
       </header>
@@ -42,6 +46,7 @@ export function App() {
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="/" element={<WorklistPage />} />
         <Route path="/admin" element={<AdminPage />} />
+        <Route path="/reporting" element={<ReportingPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>

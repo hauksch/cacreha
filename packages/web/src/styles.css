@@ -304,3 +304,59 @@ button.icon {
 .buttonlike:hover {
   border-color: var(--accent);
 }
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.metric-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.metric-card {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 16px;
+  min-width: 130px;
+}
+.metric-value {
+  font-size: 20px;
+  font-weight: 600;
+}
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.bar-label {
+  width: 52px;
+}
+.bar-track {
+  flex: 1;
+  background: #eef1f5;
+  border-radius: 4px;
+  height: 16px;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  background: var(--accent);
+}
+.verdict {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #eef1f5;
+  margin-bottom: 12px;
+}
+.verdict-win {
+  background: #e3f3e9;
+  border: 1px solid var(--ok);
+}
+.wrap {
+  flex-wrap: wrap;
+}

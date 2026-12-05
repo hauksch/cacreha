@@ -7,12 +7,14 @@ import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { type AuthService, type Role, roleAtLeast, type User } from "./auth.ts";
+import type { ClientService } from "./client-service.ts";
 import type { ServerConfig } from "./config.ts";
 import type { ConfigService } from "./config-service.ts";
 import type { Db } from "./db.ts";
 import type { ExportService } from "./export-service.ts";
 import type { ItemService, WorkItem } from "./item-service.ts";
 import type { QueueService } from "./queue.ts";
+import type { ReportingService } from "./reporting-service.ts";
 import type { RunService } from "./run-service.ts";
 import type { FileStore } from "./storage.ts";
 import type { WsHub } from "./ws.ts";
@@ -27,6 +29,8 @@ export interface AppServices {
   ws: WsHub;
   configService: ConfigService;
   store: FileStore;
+  clients: ClientService;
+  reporting: ReportingService;
   /** Present only in demo mode; enables the demo-info route and banner. */
   demoInfo?: { accounts: Array<{ name: string; role: string; password: string }> };
 }
@@ -477,6 +481,159 @@ export async function buildApp(
         notes: doc.notes,
         sections: doc.sections,
       };
+    },
+  );
+
+  // ---- management: users, clients, config, experiments --------------------
+  app.get("/api/v1/users/detailed", { preHandler: requireUser("admin") }, async () =>
+    services.auth.listUsersDetailed(),
+  );
+
+  app.patch(
+    "/api/v1/users/:id",
+    { preHandler: requireUser("admin") },
+    async (request: AuthedRequest, reply) => {
+      const { id } = request.params as { id: string };
+      const patch = request.body as { role?: Role; password?: string; disabled?: boolean };
+      const user = services.auth.updateUser(id, patch);
+      if (!user) return reply.code(404).send({ error: "not found" });
+      services.items.audit(
+        request.user!.id,
+        "user.update",
+        id,
+        JSON.stringify({
+          role: patch.role,
+          disabled: patch.disabled,
+          passwordReset: patch.password !== undefined,
+        }),
+      );
+      return user;
+    },
+  );
+
+  app.post(
+    "/api/v1/users/:id/api-key",
+    { preHandler: requireUser("admin") },
+    async (request: AuthedRequest, reply) => {
+      const { id } = request.params as { id: string };
+      const key = services.auth.rotateApiKey(id);
+      if (!key)
+        return reply
+          .code(400)
+          .send({ error: "api key rotation is only available for system users" });
+      services.items.audit(request.user!.id, "user.api-key-rotate", id, "");
+      return { key };
+    },
+  );
+
+  app.get("/api/v1/clients", { preHandler: requireUser("clerk") }, async () =>
+    services.clients.list(),
+  );
+
+  app.post(
+    "/api/v1/clients",
+    { preHandler: requireUser("admin") },
+    async (request: AuthedRequest, reply) => {
+      const body = request.body as {
+        clientno?: string;
+        name?: string;
+        settings?: Record<string, unknown>;
+      };
+      if (!body.clientno || !body.name)
+        return reply.code(400).send({ error: "clientno and name required" });
+      const client = services.clients.create({
+        clientno: body.clientno,
+        name: body.name,
+        settings: body.settings,
+      });
+      services.items.audit(request.user!.id, "client.create", client.id, body.clientno);
+      reply.code(201);
+      return client;
+    },
+  );
+
+  app.patch(
+    "/api/v1/clients/:id",
+    { preHandler: requireUser("admin") },
+    async (request: AuthedRequest, reply) => {
+      const client = services.clients.update(
+        (request.params as { id: string }).id,
+        request.body as never,
+      );
+      if (!client) return reply.code(404).send({ error: "not found" });
+      services.items.audit(request.user!.id, "client.update", client.id, "");
+      return client;
+    },
+  );
+
+  app.delete(
+    "/api/v1/clients/:id",
+    { preHandler: requireUser("admin") },
+    async (request: AuthedRequest) => {
+      const removed = services.clients.remove((request.params as { id: string }).id);
+      services.items.audit(
+        request.user!.id,
+        "client.delete",
+        (request.params as { id: string }).id,
+        "",
+      );
+      return { ok: removed };
+    },
+  );
+
+  app.get("/api/v1/config", { preHandler: requireUser("admin") }, async () => ({
+    retentionDays: services.configService.getRetentionDays(14),
+    eventCodes: services.configService.getEventCodes().entries,
+  }));
+
+  app.patch(
+    "/api/v1/config",
+    { preHandler: requireUser("admin") },
+    async (request: AuthedRequest) => {
+      const body = request.body as { retentionDays?: number };
+      if (typeof body.retentionDays === "number" && body.retentionDays >= 0) {
+        services.configService.setRetentionDays(Math.floor(body.retentionDays));
+        services.items.audit(request.user!.id, "config.retention", "", String(body.retentionDays));
+      }
+      return { retentionDays: services.configService.getRetentionDays(14) };
+    },
+  );
+
+  app.post(
+    "/api/v1/experiments/:id/status",
+    { preHandler: requireUser("admin") },
+    async (request: AuthedRequest, reply) => {
+      const { id } = request.params as { id: string };
+      const { status } = request.body as { status?: string };
+      const experiments = services.runs.listExperiments();
+      const experiment = experiments.find((e) => e.id === id);
+      if (!experiment || !status || !["active", "paused", "done"].includes(status)) {
+        return reply.code(400).send({ error: "unknown experiment or status" });
+      }
+      experiment.status = status as "active" | "paused" | "done";
+      services.runs.setExperiments(experiments);
+      services.items.audit(request.user!.id, "experiment.status", id, status);
+      return { ok: true };
+    },
+  );
+
+  // ---- reporting -----------------------------------------------------------
+  app.get(
+    "/api/v1/reporting/overview",
+    { preHandler: requireUser("teamleader") },
+    async (request: AuthedRequest) => {
+      const { days } = request.query as { days?: string };
+      return services.reporting.overview(days ? Math.min(90, Math.max(1, Number(days))) : 14);
+    },
+  );
+
+  app.get(
+    "/api/v1/reporting/experiments/:id/report",
+    { preHandler: requireUser("teamleader") },
+    async (request: AuthedRequest, reply) => {
+      const report = services.reporting.experimentReport((request.params as { id: string }).id);
+      if (!report) return reply.code(404).send({ error: "experiment not found" });
+      return report;
     },
   );
 

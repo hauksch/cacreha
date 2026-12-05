@@ -40,4 +40,13 @@ export class ConfigService {
       .get() as { value: string } | undefined;
     return row ? Number(JSON.parse(row.value)) : fallback;
   }
+
+  setRetentionDays(days: number): void {
+    this.#db.sqlite
+      .prepare(
+        `INSERT INTO config (key, value, updated_at) VALUES ('retention_days', ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run(JSON.stringify(days), new Date().toISOString());
+  }
 }

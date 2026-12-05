@@ -128,6 +128,85 @@ export class AuthService {
       .get(userId) as { id: string; name: string; role: Role } | undefined;
     return row ? { id: row.id, name: row.name, role: row.role } : undefined;
   }
+
+  listUsersDetailed(): Array<{
+    id: string;
+    name: string;
+    role: Role;
+    disabled: boolean;
+    hasPassword: boolean;
+    hasApiKey: boolean;
+    created_at: string;
+  }> {
+    return (
+      this.#db.sqlite
+        .prepare(
+          "SELECT id, name, role, disabled, password_hash IS NOT NULL AS has_password, api_key IS NOT NULL AS has_api_key, created_at FROM users ORDER BY created_at, name",
+        )
+        .all() as Array<{
+        id: string;
+        name: string;
+        role: Role;
+        disabled: number;
+        has_password: number;
+        has_api_key: number;
+        created_at: string;
+      }>
+    ).map((r) => ({
+      id: r.id,
+      name: r.name,
+      role: r.role,
+      disabled: r.disabled === 1,
+      hasPassword: r.has_password === 1,
+      hasApiKey: r.has_api_key === 1,
+      created_at: r.created_at,
+    }));
+  }
+
+  /** Role change, password reset, disable/enable. Unset fields stay as they are. */
+  updateUser(
+    userId: string,
+    patch: { role?: Role; password?: string; disabled?: boolean },
+  ): User | undefined {
+    const existing = this.#db.sqlite
+      .prepare("SELECT id, name, role FROM users WHERE id = ?")
+      .get(userId) as { id: string; name: string; role: Role } | undefined;
+    if (!existing) return undefined;
+    if (patch.role !== undefined) {
+      this.#db.sqlite.prepare("UPDATE users SET role = ? WHERE id = ?").run(patch.role, userId);
+    }
+    if (patch.password !== undefined && patch.password !== "") {
+      this.#db.sqlite
+        .prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+        .run(hashPassword(patch.password), userId);
+    }
+    if (patch.disabled !== undefined) {
+      this.#db.sqlite
+        .prepare("UPDATE users SET disabled = ? WHERE id = ?")
+        .run(patch.disabled ? 1 : 0, userId);
+      if (patch.disabled)
+        this.#db.sqlite.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+    }
+    return { id: existing.id, name: existing.name, role: patch.role ?? existing.role };
+  }
+
+  /** New API key for a system user; returns the plaintext key (shown once). */
+  rotateApiKey(userId: string): string | undefined {
+    const user = this.#db.sqlite.prepare("SELECT role FROM users WHERE id = ?").get(userId) as
+      | { role: Role }
+      | undefined;
+    if (!user || user.role !== "system") return undefined;
+    const key = `cch_${randomBytes(24).toString("hex")}`;
+    this.#db.sqlite.prepare("UPDATE users SET api_key = ? WHERE id = ?").run(key, userId);
+    return key;
+  }
+
+  apiKeyFor(userId: string): string | undefined {
+    const row = this.#db.sqlite.prepare("SELECT api_key FROM users WHERE id = ?").get(userId) as
+      | { api_key: string | null }
+      | undefined;
+    return row?.api_key ?? undefined;
+  }
 }
 
 export function roleAtLeast(role: Role, minimum: "clerk" | "teamleader" | "admin"): boolean {

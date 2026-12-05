@@ -6,6 +6,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AppServices, buildApp } from "../src/app.ts";
 import { AuthService } from "../src/auth.ts";
+import { ClientService } from "../src/client-service.ts";
 import { loadConfig } from "../src/config.ts";
 import { ConfigService } from "../src/config-service.ts";
 import { Db } from "../src/db.ts";
@@ -15,6 +16,7 @@ import { DEMO_ACCOUNTS, seedDemo } from "../src/demo/seed.ts";
 import { ExportService } from "../src/export-service.ts";
 import { ItemService } from "../src/item-service.ts";
 import { QueueService } from "../src/queue.ts";
+import { ReportingService } from "../src/reporting-service.ts";
 import { type RunExecutor, RunService } from "../src/run-service.ts";
 import { FileStore } from "../src/storage.ts";
 import { WsHub } from "../src/ws.ts";
@@ -71,6 +73,8 @@ beforeEach(async () => {
   });
   const queue = new QueueService(db, items, runs);
   const exporter = new ExportService(db, items);
+  const clients = new ClientService(db);
+  const reporting = new ReportingService(db);
   services = {
     db,
     auth,
@@ -81,6 +85,8 @@ beforeEach(async () => {
     ws,
     configService,
     store,
+    clients,
+    reporting,
     demoInfo: {
       accounts: DEMO_ACCOUNTS.map(({ name, role, password }) => ({ name, role, password })),
     },

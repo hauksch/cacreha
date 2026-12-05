@@ -1,12 +1,14 @@
 import { createTesseractOcrProvider } from "@cch/agent";
 import { type AppServices, buildApp } from "./app.ts";
 import { AuthService } from "./auth.ts";
+import { ClientService } from "./client-service.ts";
 import { loadConfig } from "./config.ts";
 import { ConfigService } from "./config-service.ts";
 import { Db } from "./db.ts";
 import { ExportService } from "./export-service.ts";
 import { ItemService } from "./item-service.ts";
 import { QueueService } from "./queue.ts";
+import { ReportingService } from "./reporting-service.ts";
 import { createPiExecutor, RunService } from "./run-service.ts";
 import { FileStore } from "./storage.ts";
 import { WsHub } from "./ws.ts";
@@ -39,6 +41,8 @@ export async function main(): Promise<void> {
   );
   const queue = new QueueService(db, items, runs);
   const exporter = new ExportService(db, items);
+  const clients = new ClientService(db);
+  const reporting = new ReportingService(db);
   const ocr = createTesseractOcrProvider();
 
   const services: AppServices = {
@@ -51,6 +55,8 @@ export async function main(): Promise<void> {
     ws,
     configService,
     store,
+    clients,
+    reporting,
   };
   const app = await buildApp(services, config);
 

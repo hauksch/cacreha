@@ -41,6 +41,22 @@ export interface RuleFinding {
   message: string;
 }
 
+export interface ExperimentDefinition {
+  id: string;
+  name: string;
+  status: string;
+  trafficSplit: number;
+  match?: { attachmentTypes?: string[] };
+  variants: Array<{
+    key: string;
+    weight: number;
+    promptPatch?: { prepend?: string; append?: string };
+    disabledTools?: string[];
+    model?: string;
+    thinkingLevel?: string;
+  }>;
+}
+
 export interface ManifestEntry {
   docId: string;
   filename: string;
@@ -177,6 +193,100 @@ export const api = {
   upload: (form: FormData) => request<WorkItem>("POST", "/api/v1/items", form, true),
   exportZip: (allReady: boolean, itemIds?: string[]) =>
     request<Response>("POST", "/api/v1/export", { all_ready: allReady, item_ids: itemIds }, true),
+  usersDetailed: () =>
+    request<
+      Array<{
+        id: string;
+        name: string;
+        role: User["role"];
+        disabled: boolean;
+        hasPassword: boolean;
+        hasApiKey: boolean;
+        created_at: string;
+      }>
+    >("GET", "/api/v1/users/detailed"),
+  updateUser: (id: string, patch: { role?: string; password?: string; disabled?: boolean }) =>
+    request<User>("PATCH", `/api/v1/users/${id}`, patch),
+  rotateApiKey: (id: string) => request<{ key: string }>("POST", `/api/v1/users/${id}/api-key`, {}),
+  clients: () =>
+    request<
+      Array<{ id: string; clientno: string; name: string; settings: Record<string, unknown> }>
+    >("GET", "/api/v1/clients"),
+  createClient: (clientno: string, name: string, settings?: Record<string, unknown>) =>
+    request<{ id: string }>("POST", "/api/v1/clients", { clientno, name, settings }),
+  updateClient: (
+    id: string,
+    patch: { clientno?: string; name?: string; settings?: Record<string, unknown> },
+  ) => request<{ id: string }>("PATCH", `/api/v1/clients/${id}`, patch),
+  deleteClient: (id: string) => request<{ ok: boolean }>("DELETE", `/api/v1/clients/${id}`),
+  getConfig: () =>
+    request<{
+      retentionDays: number;
+      eventCodes: Array<{ code: string; label: string; category: string; sign: string | null }>;
+    }>("GET", "/api/v1/config"),
+  patchConfig: (patch: { retentionDays?: number }) =>
+    request<{ retentionDays: number }>("PATCH", "/api/v1/config", patch),
+  setExperimentStatus: (id: string, status: string) =>
+    request<{ ok: true }>("POST", `/api/v1/experiments/${id}/status`, { status }),
+  reportingOverview: (days = 14) =>
+    request<{
+      days: number;
+      totals: { runs: number; input: number; output: number; cost: number; acceptedRate: number };
+      daily: Array<{
+        date: string;
+        runs: number;
+        input: number;
+        output: number;
+        cost: number;
+        accepted: number;
+      }>;
+      byModel: Array<{
+        model: string;
+        runs: number;
+        input: number;
+        output: number;
+        cost: number;
+        acceptedRate: number;
+      }>;
+    }>("GET", `/api/v1/reporting/overview?days=${days}`),
+  experimentReport: (id: string) =>
+    request<{
+      experimentId: string;
+      experimentName: string;
+      status: string;
+      controlKey: string;
+      variants: Array<{
+        key: string;
+        runs: number;
+        accepted: number;
+        acceptanceRate: number;
+        avgTurns: number;
+        avgInputTokens: number;
+        avgOutputTokens: number;
+        avgCost: number;
+        avgDurationMs: number;
+        avgRejections: number;
+        runsWithRejection: number;
+        askUserRuns: number;
+        totalQuestions: number;
+        itemAwaitingSignoff: number;
+        itemReadyForExport: number;
+        itemExported: number;
+        tools: Array<{ tool: string; calls: number; avgMs: number; errors: number }>;
+        violations: Record<string, number>;
+      }>;
+      comparison: {
+        controlRate: number;
+        treatmentKey: string;
+        treatmentRate: number;
+        delta: number;
+        z: number;
+        pValue: number;
+        significant: boolean;
+        leader: string | null;
+        note: string;
+      } | null;
+    }>("GET", `/api/v1/reporting/experiments/${id}/report`),
   monitoringUsage: () =>
     request<{
       aggregate: Record<string, number>;
@@ -199,9 +309,20 @@ export const api = {
         created_at: string;
       }>
     >("GET", "/api/v1/audit"),
-  experiments: () => request<Array<Record<string, unknown>>>("GET", "/api/v1/experiments"),
-  setExperiments: (definitions: Array<Record<string, unknown>>) =>
+  experiments: () => request<ExperimentDefinition[]>("GET", "/api/v1/experiments"),
+  setExperiments: (definitions: ExperimentDefinition[]) =>
     request<{ ok: true }>("POST", "/api/v1/experiments", definitions),
+  queueJobs: () =>
+    request<
+      Array<{
+        id: string;
+        kind: string;
+        status: string;
+        created_at: string;
+        finished_at: string | null;
+        error: string | null;
+      }>
+    >("GET", "/api/v1/queue/jobs"),
   queueRuns: (itemIds: string[]) =>
     request<{ job_ids: string[] }>("POST", "/api/v1/queue/runs", { item_ids: itemIds }),
 };

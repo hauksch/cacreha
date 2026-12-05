@@ -3,12 +3,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AppServices, buildApp } from "../app.ts";
 import { AuthService } from "../auth.ts";
+import { ClientService } from "../client-service.ts";
 import { loadConfig } from "../config.ts";
 import { ConfigService } from "../config-service.ts";
 import { Db } from "../db.ts";
 import { ExportService } from "../export-service.ts";
 import { ItemService } from "../item-service.ts";
 import { QueueService } from "../queue.ts";
+import { ReportingService } from "../reporting-service.ts";
 import { RunService } from "../run-service.ts";
 import { FileStore } from "../storage.ts";
 import { WsHub } from "../ws.ts";
@@ -90,6 +92,8 @@ async function main(): Promise<void> {
   );
   const queue = new QueueService(db, items, runs);
   const exporter = new ExportService(db, items);
+  const clients = new ClientService(db);
+  const reporting = new ReportingService(db);
 
   await seedDemo(db, auth, items);
 
@@ -103,6 +107,8 @@ async function main(): Promise<void> {
     ws,
     configService,
     store,
+    clients,
+    reporting,
     demoInfo: {
       accounts: DEMO_ACCOUNTS.map(({ name, role, password }) => ({ name, role, password })),
     },
