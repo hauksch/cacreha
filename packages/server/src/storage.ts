@@ -91,9 +91,7 @@ export class FileStore {
     return fileId;
   }
 
-  filesForItem(
-    itemId: string,
-  ): Array<{
+  filesForItem(itemId: string): Array<{
     id: string;
     filename: string;
     storage_key: string | null;

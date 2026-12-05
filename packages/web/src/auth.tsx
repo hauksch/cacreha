@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { api, type User } from "./api.ts";
 
 interface AuthState {
@@ -8,7 +8,12 @@ interface AuthState {
   logout: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthState>({ user: null, loading: true, login: async () => {}, logout: async () => {} });
+const AuthContext = createContext<AuthState>({
+  user: null,
+  loading: true,
+  login: async () => {},
+  logout: async () => {},
+});
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);

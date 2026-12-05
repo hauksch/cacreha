@@ -94,9 +94,7 @@ export class QueueService {
     }
   }
 
-  jobs(
-    limit = 100,
-  ): Array<{
+  jobs(limit = 100): Array<{
     id: string;
     kind: string;
     status: string;

@@ -4,19 +4,42 @@ import { useAuth } from "../auth.tsx";
 
 export function AdminPage() {
   const { user } = useAuth();
-  const [usage, setUsage] = useState<{ aggregate: Record<string, number>; by_variant: Record<string, Record<string, number>> } | null>(null);
-  const [tools, setTools] = useState<Array<{ tool: string; calls: number; avg_ms: number; errors: number }>>([]);
+  const [usage, setUsage] = useState<{
+    aggregate: Record<string, number>;
+    by_variant: Record<string, Record<string, number>>;
+  } | null>(null);
+  const [tools, setTools] = useState<
+    Array<{ tool: string; calls: number; avg_ms: number; errors: number }>
+  >([]);
   const [violations, setViolations] = useState<Record<string, number>>({});
-  const [audit, setAudit] = useState<Array<{ actor_id: string; action: string; target: string; detail: string; created_at: string }>>([]);
+  const [audit, setAudit] = useState<
+    Array<{ actor_id: string; action: string; target: string; detail: string; created_at: string }>
+  >([]);
   const [experiments, setExperiments] = useState(JSON.stringify([], null, 2));
   const [status, setStatus] = useState("");
 
   const refresh = useCallback(() => {
-    api.monitoringUsage().then(setUsage).catch(() => {});
-    api.monitoringTools().then(setTools).catch(() => {});
-    api.monitoringViolations().then(setViolations).catch(() => {});
-    if (user?.role === "admin") api.audit().then(setAudit).catch(() => {});
-    api.experiments().then((defs) => setExperiments(JSON.stringify(defs, null, 2))).catch(() => {});
+    api
+      .monitoringUsage()
+      .then(setUsage)
+      .catch(() => {});
+    api
+      .monitoringTools()
+      .then(setTools)
+      .catch(() => {});
+    api
+      .monitoringViolations()
+      .then(setViolations)
+      .catch(() => {});
+    if (user?.role === "admin")
+      api
+        .audit()
+        .then(setAudit)
+        .catch(() => {});
+    api
+      .experiments()
+      .then((defs) => setExperiments(JSON.stringify(defs, null, 2)))
+      .catch(() => {});
   }, [user?.role]);
 
   useEffect(refresh, [refresh]);
@@ -24,7 +47,10 @@ export function AdminPage() {
   const saveExperiments = () => {
     try {
       const definitions = JSON.parse(experiments) as Array<Record<string, unknown>>;
-      api.setExperiments(definitions).then(() => setStatus("Gespeichert.")).catch((err: Error) => setStatus(err.message));
+      api
+        .setExperiments(definitions)
+        .then(() => setStatus("Gespeichert."))
+        .catch((err: Error) => setStatus(err.message));
     } catch (err) {
       setStatus(`Ungültiges JSON: ${String(err)}`);
     }
@@ -32,7 +58,11 @@ export function AdminPage() {
 
   const createUser = (form: FormData) => {
     api
-      .createUser(String(form.get("name")), String(form.get("role")), String(form.get("password") ?? ""))
+      .createUser(
+        String(form.get("name")),
+        String(form.get("role")),
+        String(form.get("password") ?? ""),
+      )
       .then(() => setStatus("Benutzer angelegt."))
       .catch((err: Error) => setStatus(err.message));
   };

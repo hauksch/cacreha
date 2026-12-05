@@ -233,9 +233,7 @@ export class ItemService {
     return messageId;
   }
 
-  messagesFor(
-    itemId: string,
-  ): Array<{
+  messagesFor(itemId: string): Array<{
     id: string;
     role: string;
     kind: string;

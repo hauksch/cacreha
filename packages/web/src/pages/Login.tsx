@@ -20,9 +20,23 @@ export function LoginPage() {
             .catch((err: Error) => setError(err.message));
         }}
       >
-        <input placeholder="Benutzer" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-        <input placeholder="Passwort" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        {error && <div className="findings"><span className="error">{error}</span></div>}
+        <input
+          placeholder="Benutzer"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoFocus
+        />
+        <input
+          placeholder="Passwort"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {error && (
+          <div className="findings">
+            <span className="error">{error}</span>
+          </div>
+        )}
         <button className="primary" type="submit">
           Anmelden
         </button>

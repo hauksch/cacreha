@@ -319,9 +319,7 @@ export class RunService {
     });
   }
 
-  runById(
-    runId: string,
-  ):
+  runById(runId: string):
     | {
         id: string;
         work_item_id: string;

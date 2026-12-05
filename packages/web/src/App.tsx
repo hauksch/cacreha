@@ -28,9 +28,7 @@ export function App() {
         <span className="muted">
           {user.name} · {user.role}
         </span>
-        {user.role !== "system" && (
-          <button onClick={() => navigate("/")}>Vorgänge</button>
-        )}
+        {user.role !== "system" && <button onClick={() => navigate("/")}>Vorgänge</button>}
         {(user.role === "admin" || user.role === "teamleader") && (
           <button onClick={() => navigate("/admin")}>Verwaltung</button>
         )}

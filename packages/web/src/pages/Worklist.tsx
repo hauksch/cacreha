@@ -26,12 +26,18 @@ export function WorklistPage() {
   const isLeader = user?.role === "teamleader" || user?.role === "admin";
 
   const refresh = useCallback(() => {
-    api.items({ status: statusFilter || undefined }).then(setItems).catch(() => setItems([]));
+    api
+      .items({ status: statusFilter || undefined })
+      .then(setItems)
+      .catch(() => setItems([]));
   }, [statusFilter]);
 
   useEffect(() => {
     refresh();
-    api.users().then(setUsers).catch(() => {});
+    api
+      .users()
+      .then(setUsers)
+      .catch(() => {});
     const timer = setInterval(refresh, 4000);
     return () => clearInterval(timer);
   }, [refresh]);
@@ -52,12 +58,18 @@ export function WorklistPage() {
   };
 
   const assign = (itemId: string, userId: string | null) => {
-    api.assign(itemId, userId).then(refresh).catch((err: Error) => alert(err.message));
+    api
+      .assign(itemId, userId)
+      .then(refresh)
+      .catch((err: Error) => alert(err.message));
   };
 
   const remove = (itemId: string) => {
     if (!window.confirm("Vorgang wirklich löschen? Quelldateien werden entfernt.")) return;
-    api.deleteItem(itemId).then(refresh).catch((err: Error) => alert(err.message));
+    api
+      .deleteItem(itemId)
+      .then(refresh)
+      .catch((err: Error) => alert(err.message));
   };
 
   const batchRun = () => {
@@ -79,14 +91,27 @@ export function WorklistPage() {
           ))}
         </select>
         <span className="spacer" style={{ flex: 1 }} />
-        <input ref={fileInput} type="file" multiple onChange={(e) => upload(e.target.files)} style={{ display: "none" }} />
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          onChange={(e) => upload(e.target.files)}
+          style={{ display: "none" }}
+        />
         <button className="primary" onClick={() => fileInput.current?.click()} disabled={uploading}>
           {uploading ? "Lädt hoch…" : "Vorgang anlegen (Upload)"}
         </button>
-        {isLeader && (
-          <button onClick={batchRun}>Batch-Start</button>
-        )}
-        <button onClick={() => api.exportZip(true).then((res) => res.blob()).then(saveZip)}>Export ZIP (alle freigegebenen)</button>
+        {isLeader && <button onClick={batchRun}>Batch-Start</button>}
+        <button
+          onClick={() =>
+            api
+              .exportZip(true)
+              .then((res) => res.blob())
+              .then(saveZip)
+          }
+        >
+          Export ZIP (alle freigegebenen)
+        </button>
       </div>
 
       <div className="panel">
@@ -107,10 +132,15 @@ export function WorklistPage() {
                 <tr key={item.id}>
                   <td>
                     <Link to={`/items/${item.id}`}>{item.title}</Link>
-                    <div className="kv">{new Date(item.created_at).toLocaleString("de-DE")} · {item.source === "api" ? "Postfach" : "Upload"}</div>
+                    <div className="kv">
+                      {new Date(item.created_at).toLocaleString("de-DE")} ·{" "}
+                      {item.source === "api" ? "Postfach" : "Upload"}
+                    </div>
                   </td>
                   <td>
-                    <span className={`badge ${item.status}`}>{STATUS_LABELS[item.status] ?? item.status}</span>
+                    <span className={`badge ${item.status}`}>
+                      {STATUS_LABELS[item.status] ?? item.status}
+                    </span>
                   </td>
                   <td className="kv">{item.attachment_types.join(", ")}</td>
                   <td>{userName(users, item.assigned_user_id) ?? <em className="muted">—</em>}</td>

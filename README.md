@@ -1,23 +1,72 @@
 # casecreationharness
 
 AI harness for creating German debt-collection cases (Inkasso-Fälle) from mixed-format
-inbound documents. Work items (chats) are explored by an LLM agent using a document tool
-suite; the agent produces a versioned intermediate format (IFF, JSON) that is validated by
-a rule machine and converted into the Fachanwendung import format (XML) for batch export.
+inbound documents. Work items („Vorgänge“, one chat each) are explored by an LLM agent
+using a document tool suite; the agent produces a versioned intermediate format (IFF,
+JSON) that is validated by a rule machine, signed off by a human, and converted into the
+Fachanwendung import format (XML) for batch export.
 
-German Fachbegriffe are quoted; the domain language lives in `docs/contracts/`.
+German Fachbegriffe are quoted throughout; the domain language lives in `docs/contracts/`.
 
 ## Layout
 
-| Path               | Purpose                                                                                                        |
-| ------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `docs/contracts/`  | Versioned contracts: IFF JSON Schema, export XML shape, API, retention, A/B testing                            |
-| `packages/domain/` | IFF schema + types, event-code tables (H/K/Z), persontype classifier, name splitter, rule machine, serializers |
-| `packages/ingest/` | Deterministic intake: format detection, per-format extraction, structured text, manifest tree                  |
-| `packages/agent/`  | Agent runtime on pi-mono (`pi-ai`, `pi-agent-core`): prompt assembly, tool suite, run loop                     |
-| `packages/server/` | Fastify app: auth/roles, REST + WebSocket, SQLite, batch queue, retention sweeper                              |
-| `packages/web/`    | React + Vite frontend: chat UI, worklist, admin, dashboards                                                    |
+| Path               | Purpose                                                                                                                                                                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/contracts/`  | Versioned contracts: IFF JSON Schema, export XML shape, API, retention, A/B testing                                                                                                                                                     |
+| `packages/domain/` | IFF schema + types (zod = source of truth), event-code tables (H/K/Z), persontype classifier, name splitter („SG“ + 4×40 letterhead), rule machine, serializer adapter + placeholder XML                                                |
+| `packages/ingest/` | Deterministic intake: magic-byte detection, per-format extraction (eml/msg/pdf incl. ZUGFeRD children, xlsx/csv/xml/json/txt/image/zip), structured text, manifest tree, metadata set for the prompt                                    |
+| `packages/agent/`  | Agent runtime on pi-mono (`pi-ai`, `pi-agent-core`): tool suite (documents, search, tables, OCR, `ask_user`, `submit_iff`), prompt assembly, run loop with turn/token budgets, usage/cost capture, deterministic A/B variant assignment |
+| `packages/server/` | Fastify app: SQLite (WAL), auth/roles, REST + WebSocket, intake endpoint, run service, batch queue, retention sweeper, ZIP export, monitoring aggregates                                                                                |
+| `packages/web/`    | React + Vite SPA: worklist, chat item view with live streaming and IFF review/sign-off, admin (users, monitoring, experiments, audit)                                                                                                   |
 
-## Status
+## Running (development)
 
-Work in progress — see the milestone plan in the repository history.
+```bash
+npm install
+npm run build          # includes web build (tsc + vite)
+npm run test           # vitest across all packages (fully offline)
+npm run dev:server     # Fastify + SQLite on http://127.0.0.1:8420
+npm run dev:web        # Vite dev server on http://127.0.0.1:5173 (proxies /api + /ws)
+```
+
+First boot with `CCH_ADMIN_PASSWORD` set seeds an `admin` user; create clerks/teamleaders
+in the admin UI. Upload creates items assigned to the uploader; the authenticated intake
+endpoint (`Authorization: Bearer <api key>`, role `system`) creates unassigned items for
+the mail fetcher.
+
+Configuration is environment-based — see [.env.example](./.env.example). The LLM backend
+is configured via `CCH_PROVIDER`/`CCH_MODEL` (pi-ai resolves provider API keys from the
+standard environment variables, e.g. `ANTHROPIC_API_KEY`). Without a model configured the
+run endpoint fails clearly; everything else works.
+
+## Data privacy & retention
+
+Source files, extracted text, chat transcripts, and IFF snapshots contain PII and are
+purged `CCH_RETENTION_DAYS` (default 14) after an item reaches a terminal state
+(`exported`/`failed`/`cancelled`). Retained forever, PII-free: run records (model,
+variant, usage/cost, turns), tool-call digests (name, duration, arg hash — never raw
+arguments), rule-violation counts, audit actions. The house rule applies: no person data
+in logs, metadata, or aggregates — the purge is tested.
+
+## Testing
+
+`npm run test` runs 166 tests across the packages, fully offline:
+
+- golden-file and table-driven tests for schema, rule machine, name splitter, serializers
+- fixture corpus (generated eml/pdf incl. embedded ZUGFeRD XML, xlsx, csv, xml, json)
+- offline agent e2e via the pi-ai faux provider: explore → rejected submission →
+  rectified → accepted
+- server integration tests over HTTP (auth/roles, assignment rules, full
+  run → sign-off → export lifecycle, monitoring aggregates)
+
+## Known v1 limitations (deferred)
+
+- The export XML is a documented placeholder ([docs/contracts/export-xml.md](./docs/contracts/export-xml.md));
+  the real proprietary format replaces only the `SerializerAdapter`.
+- OCR ships behind the `OcrProvider` interface (`tesseract.js`, optional install);
+  PDF page rasterization is not wired in v1 — scanned PDFs are flagged `needs_ocr`
+  and the agent asks the user instead.
+- The review UI shows the accepted IFF read-only; user-side IFF editing (and the
+  edit-distance metric it enables) is deferred — correction counts per run are the
+  current A/B signal.
+- Audio intake (voicemail transcription) is out of scope for v1.

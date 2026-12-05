@@ -30,7 +30,9 @@ export function IffReview({ iffJson }: { iffJson: string }) {
     <div>
       <h4>
         Fallübersicht ({iff.cases.length} Fall/Fälle){" "}
-        <button onClick={() => setCollapsed(!collapsed)}>{collapsed ? "anzeigen" : "einklappen"}</button>
+        <button onClick={() => setCollapsed(!collapsed)}>
+          {collapsed ? "anzeigen" : "einklappen"}
+        </button>
       </h4>
       {!collapsed &&
         iff.cases.map((c, i) => (
@@ -39,7 +41,9 @@ export function IffReview({ iffJson }: { iffJson: string }) {
               <strong>
                 Fall {i + 1} — Mandant {c.clientno}
               </strong>{" "}
-              {c.existing_case_number && <span className="badge">bestehender Fall {c.existing_case_number}</span>}
+              {c.existing_case_number && (
+                <span className="badge">bestehender Fall {c.existing_case_number}</span>
+              )}
             </div>
             {c.debtor && <DebtorCard debtor={c.debtor} label="Debtor" />}
             {c.subdebtors.map((sub, si) => (
@@ -61,8 +65,14 @@ export function IffReview({ iffJson }: { iffJson: string }) {
                     <td>{ev.code}</td>
                     <td>{ev.date}</td>
                     <td>{ev.voucher_no ?? "—"}</td>
-                    <td style={{ color: ev.amount < 0 ? "var(--danger)" : undefined }}>{ev.amount.toFixed(2)}</td>
-                    <td>{ev.interest ? INTEREST_LABELS[ev.interest.definition] ?? ev.interest.definition : "Mandant (Standard)"}</td>
+                    <td style={{ color: ev.amount < 0 ? "var(--danger)" : undefined }}>
+                      {ev.amount.toFixed(2)}
+                    </td>
+                    <td>
+                      {ev.interest
+                        ? (INTEREST_LABELS[ev.interest.definition] ?? ev.interest.definition)
+                        : "Mandant (Standard)"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -80,7 +90,8 @@ function DebtorCard({ debtor, label }: { debtor: IffCase["debtor"]; label: strin
   const a = debtor.address;
   return (
     <div style={{ margin: "8px 0" }}>
-      <strong>{label}:</strong> {fullName} — <span className="badge">{PERSONTYPES[debtor.persontype] ?? debtor.persontype}</span>
+      <strong>{label}:</strong> {fullName} —{" "}
+      <span className="badge">{PERSONTYPES[debtor.persontype] ?? debtor.persontype}</span>
       {debtor.legalform && <span className="kv"> ({debtor.legalform})</span>}
       <div className="kv">
         {a.street}, {a.zip} {a.city}, {a.country}

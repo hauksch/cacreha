@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, openItemSocket, type Message, type RuleFinding, type Submission, type WorkItem } from "../api.ts";
+import {
+  api,
+  type Message,
+  openItemSocket,
+  type RuleFinding,
+  type Submission,
+  type WorkItem,
+} from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { IffReview } from "../components/IffReview.tsx";
 
@@ -15,20 +22,32 @@ interface DocumentInfo {
 export function ItemPage() {
   const { id } = useParams();
   const { user } = useAuth();
-  const [item, setItem] = useState<(WorkItem & { metadata_set: string; documents: DocumentInfo[] }) | null>(null);
+  const [item, setItem] = useState<
+    (WorkItem & { metadata_set: string; documents: DocumentInfo[] }) | null
+  >(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<string | undefined>();
   const [events, setEvents] = useState<string[]>([]);
   const chatRef = useRef<HTMLDivElement>(null);
-  const canWork = item?.assigned_user_id === user?.id || user?.role === "teamleader" || user?.role === "admin";
+  const canWork =
+    item?.assigned_user_id === user?.id || user?.role === "teamleader" || user?.role === "admin";
 
   const refresh = useCallback(() => {
     if (!id) return;
-    api.item(id).then(setItem).catch(() => {});
-    api.messages(id).then(setMessages).catch(() => {});
-    api.submissions(id).then(setSubmissions).catch(() => {});
+    api
+      .item(id)
+      .then(setItem)
+      .catch(() => {});
+    api
+      .messages(id)
+      .then(setMessages)
+      .catch(() => {});
+    api
+      .submissions(id)
+      .then(setSubmissions)
+      .catch(() => {});
   }, [id]);
 
   useEffect(() => {
@@ -37,7 +56,10 @@ export function ItemPage() {
     const close = openItemSocket(id, (envelope) => {
       const type = String(envelope.type);
       setEvents((prev) => [...prev.slice(-40), describeEvent(envelope)]);
-      if (["run_started", "run_running", "run_finished", "signed_off", "user_message"].includes(type)) refresh();
+      if (
+        ["run_started", "run_running", "run_finished", "signed_off", "user_message"].includes(type)
+      )
+        refresh();
       if (type === "question" || type === "submission") refresh();
       if (type === "agent_event") {
         const payload = envelope.payload as { type?: string } | undefined;
@@ -71,11 +93,16 @@ export function ItemPage() {
 
   const signOff = () => {
     if (!id) return;
-    api.signOff(id).then(refresh).catch((err: Error) => alert(err.message));
+    api
+      .signOff(id)
+      .then(refresh)
+      .catch((err: Error) => alert(err.message));
   };
 
   if (!item) return <div className="page">lädt…</div>;
-  const latestAccepted = [...submissions].reverse().find((s) => s.accepted === 1 && s.status !== "signed_off");
+  const latestAccepted = [...submissions]
+    .reverse()
+    .find((s) => s.accepted === 1 && s.status !== "signed_off");
   const latest = [...submissions].reverse()[0];
   const findings = (latest ? JSON.parse(latest.rule_json) : { violations: [], warnings: [] }) as {
     violations: RuleFinding[];
@@ -151,9 +178,10 @@ export function ItemPage() {
                     [{w.rule_id}] {w.path}: {w.message}
                   </div>
                 ))}
-                {(!findings.violations || findings.violations.length === 0) && (!findings.warnings || findings.warnings.length === 0) && (
-                  <div className="muted">Keine Auffälligkeiten.</div>
-                )}
+                {(!findings.violations || findings.violations.length === 0) &&
+                  (!findings.warnings || findings.warnings.length === 0) && (
+                    <div className="muted">Keine Auffälligkeiten.</div>
+                  )}
               </div>
               {latestAccepted && <IffReview iffJson={latestAccepted.iff_json} />}
               {latest.accepted ? (
@@ -172,7 +200,10 @@ export function ItemPage() {
             <ul className="filelist">
               {item.documents.map((doc) => (
                 <li key={doc.docId}>
-                  <strong>{doc.filename}</strong> <span className="kv">({doc.docId}, {doc.type})</span>
+                  <strong>{doc.filename}</strong>{" "}
+                  <span className="kv">
+                    ({doc.docId}, {doc.type})
+                  </span>
                   {doc.notes.length > 0 && <div className="kv">{doc.notes.join("; ")}</div>}
                 </li>
               ))}
@@ -211,7 +242,13 @@ function describeEvent(envelope: Record<string, unknown>): string {
   return "";
 }
 
-function MessageBubble({ message, onReply }: { message: Message; onReply: (messageId: string) => void }) {
+function MessageBubble({
+  message,
+  onReply,
+}: {
+  message: Message;
+  onReply: (messageId: string) => void;
+}) {
   if (message.kind === "question") {
     const parsed = JSON.parse(message.content) as { question: string; options?: string[] };
     return (
