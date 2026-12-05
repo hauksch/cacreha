@@ -13,6 +13,11 @@
   },
   "dependencies": {
     "@cch/agent": "*",
+    "@napi-rs/canvas": "^1.2.1",
+    "@tesseract.js-data/deu": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0",
     "@cch/domain": "*",
     "@cch/ingest": "*",
     "@earendil-works/pi-ai": "^1.8.0",

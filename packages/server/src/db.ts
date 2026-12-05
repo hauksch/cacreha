@@ -138,6 +138,19 @@ const MIGRATIONS: string[] = [
   CREATE INDEX idx_tool_calls_run ON tool_calls(run_id);
   CREATE INDEX idx_queue_status ON queue_jobs(status);
   `,
+
+  // 002 — OCR result cache (keyed by content hash, never PII-linked)
+  `
+  CREATE TABLE ocr_results (
+    sha256 TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    langs TEXT NOT NULL,
+    text TEXT NOT NULL,
+    confidence REAL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (sha256, page, langs)
+  );
+  `,
 ];
 
 export class Db {

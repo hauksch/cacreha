@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type AgentRunResult,
   type ExperimentDefinition,
+  type OcrProvider,
   resolveVariant,
   runCaseAgent,
 } from "@cch/agent";
@@ -74,6 +75,8 @@ export interface DemoAwareExecutor {
 }
 
 export interface RunServiceOptions {
+  /** OCR provider handed to agent runs (in-application Tesseract pool). */
+  ocr?: OcrProvider;
   /** Used only for items whose metadata carries a `demo_script` key. */
   demoExecutor?: DemoAwareExecutor;
   demoScripts?: Record<string, DemoScriptEntry>;

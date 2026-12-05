@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export interface ServerConfig {
@@ -21,6 +22,10 @@ export interface ServerConfig {
   demo: boolean;
   /** Demo: ms before a scripted reply answers an `ask_user` (0 = presenter only). */
   demoAutoAnswerMs: number;
+  /** OCR: parallel worker threads (bounded so OCR never saturates the box). */
+  ocrConcurrency: number;
+  /** OCR: Tesseract language pack ids joined with '+'. */
+  ocrLangs: string;
 }
 
 function num(name: string, fallback: number): number {
@@ -46,5 +51,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     webDistDir: env.CCH_WEB_DIST,
     demo: env.CCH_DEMO === "1" || env.CCH_DEMO === "true",
     demoAutoAnswerMs: num("CCH_DEMO_AUTOANSWER_MS", 15_000),
+    ocrConcurrency: Math.max(
+      1,
+      num("CCH_OCR_CONCURRENCY", Math.max(1, Math.min(4, os.cpus().length - 1))),
+    ),
+    ocrLangs: env.CCH_OCR_LANGS ?? "deu+eng",
   };
 }

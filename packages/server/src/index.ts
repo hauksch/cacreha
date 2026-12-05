@@ -1,4 +1,3 @@
-import { createTesseractOcrProvider } from "@cch/agent";
 import { type AppServices, buildApp } from "./app.ts";
 import { AuthService } from "./auth.ts";
 import { ClientService } from "./client-service.ts";
@@ -7,6 +6,7 @@ import { ConfigService } from "./config-service.ts";
 import { Db } from "./db.ts";
 import { ExportService } from "./export-service.ts";
 import { ItemService } from "./item-service.ts";
+import { ServerOcrProvider } from "./ocr/provider.ts";
 import { QueueService } from "./queue.ts";
 import { ReportingService } from "./reporting-service.ts";
 import { createPiExecutor, RunService } from "./run-service.ts";
@@ -32,18 +32,24 @@ export async function main(): Promise<void> {
   }
 
   const executor = createPiExecutor(config.llmProvider, config.llmModelId, config.thinkingLevel);
+  const ocr = new ServerOcrProvider({
+    db,
+    dataDir: config.dataDir,
+    langs: config.ocrLangs,
+    concurrency: config.ocrConcurrency,
+  });
   const runs = new RunService(
     db,
     items,
     configService,
     (itemId, envelope) => ws.broadcast(itemId, envelope),
     executor,
+    { ocr },
   );
   const queue = new QueueService(db, items, runs);
   const exporter = new ExportService(db, items);
   const clients = new ClientService(db);
   const reporting = new ReportingService(db);
-  const ocr = createTesseractOcrProvider();
 
   const services: AppServices = {
     db,
