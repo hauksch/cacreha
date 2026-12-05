@@ -1,4 +1,4 @@
-import type { StBundle, StDoc } from "@cch/ingest";
+import { readTabular, type StBundle, type StDoc } from "@cch/ingest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import Papa from "papaparse";
@@ -34,14 +34,16 @@ export function listSheetsTool(bundle: StBundle): AgentTool<typeof listSheetsPar
 }
 
 /**
- * Windowed CSV read. XLSX cell windows are re-parsed by the server-side
- * provider when needed; for the in-process tool we serve the normalized CSV
- * text captured at ingest (`table` section).
+ * Windowed table read. CSV serves the normalized text captured at ingest
+ * (`table` section); XLSX is re-parsed from the raw bytes via the shared
+ * {@link readTabular} reader (same rows the review grid shows).
  */
 export function readTableTool(bundle: StBundle): AgentTool<typeof readTableParams> {
   const readTableParams = obj({
     doc_id: str({ description: "Dokument-ID" }),
-    sheet: opt(str({ description: "Blattname (XLSX) — CSV nutzt die eine Tabelle" })),
+    sheet: opt(
+      str({ description: "Blattname (XLSX, siehe list_sheets) — CSV nutzt die eine Tabelle" }),
+    ),
     start_row: opt(
       int({ description: "Erste Datenzeile (1-basiert, ohne Kopfzeile; Standard 1)" }),
     ),
@@ -50,27 +52,48 @@ export function readTableTool(bundle: StBundle): AgentTool<typeof readTableParam
   return {
     name: "read_table",
     label: "Tabellenausschnitt",
-    description: "Liest einen zeilenweisen Ausschnitt einer CSV/XLSX-Tabelle (mit Kopfzeile).",
+    description:
+      "Liest einen zeilenweisen Ausschnitt einer CSV- oder XLSX-Tabelle (Kopfzeile + Datenzeilen, Leerzeilen übersprungen). Immer alle Datenzeilen lesen, bevor Fälle erstellt werden.",
     parameters: readTableParams,
     execute: async (_id, params) => {
       const doc = docById(bundle, params.doc_id);
       if (!doc) throw new Error(`unknown doc_id „${params.doc_id}“`);
-      const tableSection = doc.sections.find((s) => s.name === "table");
-      if (!tableSection)
-        throw new Error(
-          `${doc.docId} has no table section (${doc.type}); xlsx rows are explored via list_sheets + ingest metadata`,
-        );
-      const parsed = Papa.parse<string[]>(tableSection.content, { skipEmptyLines: "greedy" });
-      const rows = parsed.data;
-      if (rows.length === 0) return text("(leere Tabelle)");
       const start = Math.max(1, params.start_row ?? 1);
       const max = Math.min(200, params.max_rows ?? 50);
-      const slice = rows.slice(start, start + max);
-      const lines = slice.map((row, i) => `${start + i}: ${row.join(" | ")}`);
-      const headerLine = `header: ${rows[0]?.join(" | ") ?? ""}`;
+
+      let columns: string[];
+      let rows: string[][];
+      let totalRows: number;
+      if (doc.type === "xlsx") {
+        if (!(doc.raw instanceof Buffer))
+          throw new Error(`${doc.docId}: xlsx raw bytes unavailable`);
+        const sheet = await readTabular(doc.raw, {
+          kind: "xlsx",
+          sheet: params.sheet,
+          start,
+          max,
+        });
+        columns = sheet.columns;
+        rows = sheet.rows;
+        totalRows = sheet.totalRows;
+      } else {
+        const tableSection = doc.sections.find((s) => s.name === "table");
+        if (!tableSection)
+          throw new Error(
+            `${doc.docId} is not tabular (${doc.type}); tables need a csv/xlsx document`,
+          );
+        const parsed = Papa.parse<string[]>(tableSection.content, { skipEmptyLines: "greedy" });
+        columns = parsed.data[0] ?? [];
+        rows = parsed.data.slice(start, start + max).map((row) => row.map((c) => String(c)));
+        totalRows = Math.max(0, parsed.data.length - 1);
+      }
+
+      if (totalRows === 0) return text("(leere Tabelle)");
+      const lines = rows.map((row, i) => `${start + i}: ${row.join(" | ")}`);
+      const headerLine = `header: ${columns.join(" | ")}`;
       const more =
-        start + slice.length < rows.length
-          ? `\n[rows ${start + slice.length}..${rows.length - 1} not shown]`
+        start + rows.length <= totalRows
+          ? `\n[rows ${start + rows.length}..${totalRows} not shown — weiter mit start_row=${start + rows.length}]`
           : "";
       return text(`${headerLine}\n${lines.join("\n")}${more}` || "(leerer Ausschnitt)");
     },

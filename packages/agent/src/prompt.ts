@@ -22,19 +22,23 @@ das IFF enthält ein \`cases\`-Array.
 Ein Fall:
 - \`clientno\` — der Mandant („Gläubiger“), wie im Vorgang angegeben.
 - \`existing_case_number\` — bereits bestehender Fall: nur Aktenzeichen angeben,
-  KEINE Schuldner-Objekte. Sonst \`null\` und ein \`debtor\` ist Pflicht.
-- \`debtor\` — Hauptdebitor: \`name\` (first_name, name1, name2, name3),
-  \`persontype\`, \`legalform\`, \`address\` (street, zip, city, country).
-- \`subdebtors\` — echte Personen hinter einer „Schuldnermeinschaft“.
+  KEINE Schuldner-Objekte. Sonst \`null\` und mindestens ein Eintrag in
+  \`debtors\` ist Pflicht.
+- \`debtors\` — Array der **echten** Schuldner: in der Regel genau einer; bei
+  einer „Schuldnermeinschaft“ eine Person pro Eintrag. Jeder Eintrag: \`name\`
+  (first_name, name1, name2, name3), \`persontype\`, \`legalform\`,
+  \`address\` (street, zip, city, country). Den kompositen SG-Hauptdebitor
+  („SG Nachname1 + Nachname2 …“) leitet der Export automatisch ab — baue ihn
+  **nicht** selbst.
 - \`events\` — mindestens ein Ereignis, siehe unten.
 
-Persontype: 0 unbekannt, 1 Mann, 2 Frau, 3 „Einzelunternehmer“, 4 alles, was
-auf „GmbH & Co. KG“ endet, 5 jede andere Rechtsform. \`0\` ist nur für den
-kompositen SG-Debitor einer Schuldnermeinschaft zulässig.
+Persontype: 1 Mann, 2 Frau, 3 „Einzelunternehmer“, 4 alles, was auf
+„GmbH & Co. KG“ endet, 5 jede andere Rechtsform. Aus dem Vornamen bzw. den
+Anreden im Dokument ableiten („Herr“ → 1, „Frau“ → 2); \`0\` (unbekannt) ist
+**nicht zulässig** und wird von der Regelprüfung abgelehnt.
 
-Namen: jedes der vier Namensfelder darf maximal 40 Zeichen haben (Briefkopf!).
-Bei Schuldnermeinschaft: Name1 = "SG" + Nachname1 + Nachname2 + … — sinnvoll
-auf Name1/Name2/Name3 verteilt, nie mitten im Wort abschneiden.
+Namen: jedes der vier Namensfelder darf maximal 40 Zeichen haben (Briefkopf!);
+Vorname in \`first_name\`, Nachname in \`name1\`.
 
 Ereignisse tragen einen 5-Zeichen-\`code\` aus den Ereignistabellen:
 - \`H…\` = Hauptforderung (Tabelle der Mahngerichte, z. B. H05 = „05 -
@@ -59,9 +63,9 @@ Die Regelprüfung läuft sofort; Verstöße kommen als Werkzeugergebnis zurück 
 müssen umgehend korrigiert werden (maximal drei Versuche). Geprüft werden u.
 a.: positive Hauptforderung bei neuen Fällen; Zahlungen dürfen Forderungen zu
 keinem Zeitpunkt übersteigen (chronologisch); Gutschriften negativ; bekannte
-Ereigniscodes; vollständige Adresse des Debitors; persontype ≠ 0 (Ausnahme:
-SG-Debitor); Namensfelder ≤ 40 Zeichen; plausible Daten; Zinsangaben
-vollständig. Warnungen blockieren nicht, sollten aber vermieden werden.`;
+Ereigniscodes; vollständige Adresse jedes Debitors; persontype ≠ 0; Namensfelder
+≤ 40 Zeichen; plausible Daten; Zinsangaben vollständig. Warnungen blockieren
+nicht, sollten aber vermieden werden.`;
 
 const WORKFLOW = `## Arbeitsweise
 

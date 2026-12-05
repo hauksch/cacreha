@@ -9,7 +9,7 @@ import {
   type WorkItem,
 } from "../api.ts";
 import { useAuth } from "../auth.tsx";
-import { FileViewer, FileViewerBody } from "../components/FileViewer.tsx";
+import { FileViewerBody } from "../components/FileViewer.tsx";
 import { IffReview } from "../components/IffReview.tsx";
 
 interface DocumentInfo {
@@ -31,7 +31,17 @@ interface ToolCallView {
 
 const RUNNABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
 
-/** The embedded chat/review pane for one work item (right side of the worklist). */
+/** Chat or stream entry, ordered by timestamp. */
+type StreamEntry =
+  | { at: string; sort: number; kind: "message"; message: Message }
+  | { at: string; sort: number; kind: "submission"; submission: Submission };
+
+/**
+ * The embedded workspace for one work item: document preview on the left,
+ * chat on the right. The agent's IFF submissions appear inside the chat as
+ * formatted cards (findings + case overview) — the review happens against the
+ * source document side-by-side.
+ */
 export function ItemWorkspace({
   itemId,
   onClose,
@@ -47,11 +57,9 @@ export function ItemWorkspace({
     | null
   >(null);
   const [viewerDocId, setViewerDocId] = useState<string | undefined>();
-  const [reviewTab, setReviewTab] = useState<"fall" | "dokument">("fall");
   const [messages, setMessages] = useState<Message[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
-  const [replyTo, setReplyTo] = useState<string | undefined>();
   const [events, setEvents] = useState<string[]>([]);
   const [toolCalls, setToolCalls] = useState<ToolCallView[]>([]);
   const chatRef = useRef<HTMLDivElement>(null);
@@ -61,7 +69,11 @@ export function ItemWorkspace({
   const refresh = useCallback(() => {
     api
       .item(itemId)
-      .then(setItem)
+      .then((data) => {
+        setItem(data);
+        // Default to the first document once metadata is available.
+        setViewerDocId((current) => current ?? data.documents?.[0]?.docId);
+      })
       .catch(() => {});
     api
       .messages(itemId)
@@ -80,7 +92,6 @@ export function ItemWorkspace({
     setEvents([]);
     setToolCalls([]);
     setDraft("");
-    setReplyTo(undefined);
     setViewerDocId(undefined);
     refresh();
     const close = openItemSocket(itemId, (envelope) => {
@@ -146,19 +157,41 @@ export function ItemWorkspace({
 
   useEffect(() => {
     chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight });
-  }, [messages, events]);
+  }, [messages, events, submissions]);
+
+  // A question is pending when the item waits for the user and no answer
+  // follows the latest question message.
+  const questionIndex = messages.map((m) => m.kind).lastIndexOf("question");
+  const pendingQuestion =
+    item?.status === "awaiting_user" &&
+    questionIndex >= 0 &&
+    !messages.slice(questionIndex + 1).some((m) => m.kind === "answer")
+      ? messages[questionIndex]
+      : undefined;
 
   const send = () => {
-    if (!draft.trim()) return;
     const content = draft.trim();
+    if (!content) return;
     setDraft("");
+    const target = pendingQuestion;
     api
-      .sendMessage(itemId, content, replyTo)
-      .then(() => {
-        setReplyTo(undefined);
-        refresh();
-      })
-      .catch((err: Error) => alert(err.message));
+      .sendMessage(itemId, content, target?.id)
+      .then(() => refresh())
+      .catch((err: Error) => {
+        if (target) {
+          // The question was resolved meanwhile — post as a normal message.
+          api
+            .sendMessage(itemId, content)
+            .then(refresh)
+            .catch((e: Error) => {
+              setDraft(content);
+              alert(e.message);
+            });
+        } else {
+          setDraft(content);
+          alert(err.message);
+        }
+      });
   };
 
   const startRun = () =>
@@ -178,17 +211,75 @@ export function ItemWorkspace({
       .catch((err: Error) => alert(err.message));
   const isExported = item?.status === "exported";
 
-  const latestAccepted = [...submissions]
-    .reverse()
-    .find((s) => s.accepted === 1 && s.status !== "signed_off");
-  const latest = [...submissions].reverse()[0];
-  const findings = (latest ? JSON.parse(latest.rule_json) : { violations: [], warnings: [] }) as {
-    violations: RuleFinding[];
-    warnings: RuleFinding[];
-  };
+  // Chat stream: messages and IFF submissions interleaved in order.
+  const stream: StreamEntry[] = [
+    ...messages.map((message, i): StreamEntry => {
+      // created_at can collide (ask_user + question share the second); keep
+      // the array order for ties via the index as sub-sort.
+      return { at: message.created_at, sort: i, kind: "message", message };
+    }),
+    ...submissions.map(
+      (submission, i): StreamEntry => ({
+        at: submission.created_at,
+        sort: 1000 + i,
+        kind: "submission",
+        submission,
+      }),
+    ),
+  ].sort((a, b) => (a.at === b.at ? a.sort - b.sort : a.at < b.at ? -1 : 1));
+
+  const selectedDoc = item?.documents.find((d) => d.docId === viewerDocId);
 
   return (
     <>
+      {/* Document preview — left of the chat, the source of truth for review. */}
+      <div className="doc-pane">
+        <div className="panel">
+          <div className="right">
+            <strong>Dokument</strong>
+            {item && item.documents.length > 1 && (
+              <select
+                value={viewerDocId ?? ""}
+                onChange={(e) => setViewerDocId(e.target.value)}
+                style={{ flex: 1, minWidth: 0 }}
+              >
+                {item.documents.map((doc) => (
+                  <option key={doc.docId} value={doc.docId}>
+                    {doc.filename} ({doc.type})
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="spacer" style={{ flex: 1 }} />
+          </div>
+        </div>
+        <div className="panel doc-body">
+          {selectedDoc && item ? (
+            <FileViewerBody
+              itemId={itemId}
+              doc={{
+                docId: selectedDoc.docId,
+                filename: selectedDoc.filename,
+                type: selectedDoc.type,
+                notes: selectedDoc.notes,
+              }}
+              manifest={item.manifest}
+              onOpenDoc={(docId) => setViewerDocId(docId)}
+            />
+          ) : (
+            <p className="muted">{item ? "Keine Dokumente im Vorgang." : "…"}</p>
+          )}
+          {item && (
+            <details style={{ marginTop: 10 }}>
+              <summary>Metadaten (System-Prompt-Zusatz)</summary>
+              <pre className="json" style={{ maxHeight: 240 }}>
+                {item.metadata_set}
+              </pre>
+            </details>
+          )}
+        </div>
+      </div>
+
       <div className="chat-pane">
         <div className="panel">
           <div className="right">
@@ -216,11 +307,20 @@ export function ItemWorkspace({
           </div>
         </div>
 
-        <div className="panel">
+        <div className="panel chat-panel">
           <div className="chat" ref={chatRef}>
-            {messages.map((m) => (
-              <MessageBubble key={m.id} message={m} onReply={(mid) => setReplyTo(mid)} />
-            ))}
+            {isExported && (
+              <div className="verdict">
+                <strong>Vorgang ist exportiert und abgeschlossen.</strong>
+              </div>
+            )}
+            {stream.map((entry) =>
+              entry.kind === "message" ? (
+                <MessageBubble key={entry.message.id} message={entry.message} />
+              ) : (
+                <SubmissionCard key={entry.submission.id} submission={entry.submission} />
+              ),
+            )}
             {toolCalls.length > 0 && (
               <div className="tool-feed">
                 {toolCalls.map((t) => (
@@ -245,15 +345,13 @@ export function ItemWorkspace({
           </div>
           {canWork && !isExported && (
             <div className="right" style={{ marginTop: 10 }}>
-              {replyTo && (
-                <span className="kv">
-                  Antwort auf Rückfrage <button onClick={() => setReplyTo(undefined)}>x</button>
-                </span>
-              )}
-              <span className="spacer" style={{ flex: 1 }} />
               <input
                 style={{ flex: 1 }}
-                placeholder="Nachricht an den Agenten…"
+                placeholder={
+                  pendingQuestion
+                    ? "Antwort auf die Rückfrage… (Enter sendet)"
+                    : "Nachricht an den Agenten…"
+                }
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && send()}
@@ -264,113 +362,6 @@ export function ItemWorkspace({
             </div>
           )}
         </div>
-      </div>
-
-      <div className="review-pane">
-        <div className="panel">
-          <div className="tabbar">
-            <button
-              className={reviewTab === "fall" ? "primary" : ""}
-              onClick={() => setReviewTab("fall")}
-            >
-              Fallübersicht
-            </button>
-            <button
-              className={reviewTab === "dokument" ? "primary" : ""}
-              onClick={() => setReviewTab("dokument")}
-            >
-              Dokument
-            </button>
-          </div>
-          {isExported && (
-            <div className="verdict">
-              <strong>Vorgang ist exportiert und abgeschlossen.</strong>
-            </div>
-          )}
-        </div>
-
-        {reviewTab === "fall" && (
-          <>
-            {latest && (
-              <div className="panel">
-                <h4>Letzte Einreichung {latest.accepted ? "(angenommen)" : "(abgelehnt)"}</h4>
-                <div className="findings">
-                  {findings.violations?.map((f, i) => (
-                    <div key={`v${i}`} className="error">
-                      [{f.rule_id}] {f.path}: {f.message}
-                    </div>
-                  ))}
-                  {findings.warnings?.map((w, i) => (
-                    <div key={`w${i}`} className="warning">
-                      [{w.rule_id}] {w.path}: {w.message}
-                    </div>
-                  ))}
-                  {(!findings.violations || findings.violations.length === 0) &&
-                    (!findings.warnings || findings.warnings.length === 0) && (
-                      <div className="muted">Keine Auffälligkeiten.</div>
-                    )}
-                </div>
-                {latestAccepted && <IffReview iffJson={latestAccepted.iff_json} />}
-                {latest.accepted ? (
-                  <details>
-                    <summary>IFF-JSON</summary>
-                    <pre className="json">{latest.iff_json}</pre>
-                  </details>
-                ) : null}
-              </div>
-            )}
-            {!latest && (
-              <div className="panel">
-                <p className="muted">Noch keine IFF-Einreichung.</p>
-              </div>
-            )}
-          </>
-        )}
-
-        {reviewTab === "dokument" && item && (
-          <div className="panel">
-            <ul className="filelist doc-list">
-              {item.documents.map((doc) => (
-                <li key={doc.docId}>
-                  <button
-                    className={viewerDocId === doc.docId ? "primary" : ""}
-                    onClick={() => setViewerDocId(doc.docId)}
-                  >
-                    {doc.filename}
-                  </button>{" "}
-                  <span className="kv">
-                    ({doc.type}
-                    {doc.notes.length > 0 ? `, ${doc.notes.join("; ")}` : ""})
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {viewerDocId &&
-              (() => {
-                const doc = item.documents.find((d) => d.docId === viewerDocId);
-                if (!doc) return null;
-                return (
-                  <FileViewerBody
-                    itemId={itemId}
-                    doc={{
-                      docId: doc.docId,
-                      filename: doc.filename,
-                      type: doc.type,
-                      notes: doc.notes,
-                    }}
-                    manifest={item.manifest}
-                    onOpenDoc={(docId) => setViewerDocId(docId)}
-                  />
-                );
-              })()}
-            <details style={{ marginTop: 10 }}>
-              <summary>Metadaten (System-Prompt-Zusatz)</summary>
-              <pre className="json" style={{ maxHeight: 240 }}>
-                {item.metadata_set}
-              </pre>
-            </details>
-          </div>
-        )}
       </div>
     </>
   );
@@ -423,13 +414,7 @@ function describeEvent(envelope: Record<string, unknown>): string {
   return "";
 }
 
-function MessageBubble({
-  message,
-  onReply,
-}: {
-  message: Message;
-  onReply: (messageId: string) => void;
-}) {
+function MessageBubble({ message }: { message: Message }) {
   if (message.kind === "question") {
     const parsed = JSON.parse(message.content) as { question: string; options?: string[] };
     return (
@@ -438,11 +423,49 @@ function MessageBubble({
         {parsed.options && parsed.options.length > 0 && (
           <div className="kv">Optionen: {parsed.options.join(" · ")}</div>
         )}
-        <div>
-          <button onClick={() => onReply(message.id)}>Antworten</button>
-        </div>
+        <div className="kv">Bitte im Eingabefeld unten antworten.</div>
       </div>
     );
   }
   return <div className={`msg ${message.role}`}>{message.content}</div>;
+}
+
+/** The agent's IFF submission, rendered inline in the chat as a review card. */
+function SubmissionCard({ submission }: { submission: Submission }) {
+  const findings = JSON.parse(submission.rule_json) as {
+    violations: RuleFinding[];
+    warnings: RuleFinding[];
+  };
+  const accepted = submission.accepted === 1;
+  return (
+    <div className={`msg submission ${accepted ? "submission-ok" : "submission-rejected"}`}>
+      <div className="right">
+        <strong>{accepted ? "IFF eingereicht — angenommen" : "IFF eingereicht — abgelehnt"}</strong>
+        {submission.status === "signed_off" && <span className="badge">freigegeben</span>}
+        <span className="spacer" style={{ flex: 1 }} />
+        <span className="kv">{new Date(submission.created_at).toLocaleString("de-DE")}</span>
+      </div>
+      <div className="findings">
+        {findings.violations?.map((f, i) => (
+          <div key={`v${i}`} className="error">
+            [{f.rule_id}] {f.path}: {f.message}
+          </div>
+        ))}
+        {findings.warnings?.map((w, i) => (
+          <div key={`w${i}`} className="warning">
+            [{w.rule_id}] {w.path}: {w.message}
+          </div>
+        ))}
+        {(!findings.violations || findings.violations.length === 0) &&
+          (!findings.warnings || findings.warnings.length === 0) && (
+            <div className="muted">Keine Auffälligkeiten.</div>
+          )}
+      </div>
+      {accepted && <IffReview iffJson={submission.iff_json} />}
+      <details>
+        <summary>IFF-JSON</summary>
+        <pre className="json">{submission.iff_json}</pre>
+      </details>
+    </div>
+  );
 }

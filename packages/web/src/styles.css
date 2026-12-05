@@ -245,7 +245,6 @@ pre.json {
   grid-template-columns: minmax(280px, 1fr) 3fr 3fr;
   gap: 12px;
   padding: 14px;
-  align-items: start;
   height: calc(100vh - 70px);
 }
 .work-detail {
@@ -256,17 +255,47 @@ pre.json {
   height: 100%;
 }
 .chat-pane,
-.review-pane {
+.doc-pane {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
   height: 100%;
+  min-height: 0;
+}
+.doc-pane {
   overflow-y: auto;
+}
+.chat-pane {
+  overflow: hidden;
+}
+.chat-pane .panel:last-child,
+.doc-pane .panel:last-child {
+  margin-bottom: 0;
+}
+.chat-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 .chat-pane .chat {
   flex: 1;
-  min-height: 260px;
+  min-height: 200px;
+  max-height: none;
+}
+/* IFF submissions appear inline in the chat as review cards. */
+.msg.submission {
+  align-self: stretch;
+  max-width: 100%;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.msg.submission-rejected {
+  border-color: var(--danger);
+}
+.msg.submission .findings {
+  margin: 8px 0;
 }
 .list-pane {
   position: sticky;
@@ -293,8 +322,10 @@ pre.json {
   align-items: center;
   flex-wrap: wrap;
 }
+/* The workspace renders its two panes directly into the split-layout grid
+   (columns 2 and 3); the host itself must not create a box. */
 .detail-host {
-  min-width: 0;
+  display: contents;
 }
 .detail-pane {
   display: flex;
@@ -330,6 +361,14 @@ button.icon {
   }
   .work-detail {
     grid-template-columns: 1fr;
+  }
+  .chat-pane,
+  .doc-pane {
+    height: auto;
+    overflow: visible;
+  }
+  .chat-pane .chat {
+    max-height: 60vh;
   }
 }
 

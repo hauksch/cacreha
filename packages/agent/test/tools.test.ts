@@ -1,7 +1,7 @@
 import { defaultRuleContext, EventCodeTable } from "@cch/domain";
 import { describe, expect, it } from "vitest";
 import { ingestFiles } from "../../ingest/src/index.ts";
-import { makeEml, makePdf, SAMPLE_CSV_SEMICOLON } from "../../ingest/test/fixtures.ts";
+import { makeEml, makePdf, makeXlsx, SAMPLE_CSV_SEMICOLON } from "../../ingest/test/fixtures.ts";
 import { listDocumentsTool, readDocumentTool, searchTextTool } from "../src/tools/documents.ts";
 import { listSheetsTool, readTableTool } from "../src/tools/tables.ts";
 
@@ -82,7 +82,40 @@ describe("table tools", () => {
     expect(out).not.toContain("RE-2026-002");
     const rest = await exec(tool, { doc_id: "doc-0001", start_row: 2 });
     expect(rest).toContain("2: RE-2026-002");
-    await expect(exec(tool, { doc_id: "doc-0000" })).rejects.toThrow(/no table section/);
+    await expect(exec(tool, { doc_id: "doc-0000" })).rejects.toThrow(/not tabular/);
+  });
+
+  it("read_table serves every xlsx row from the raw bytes", async () => {
+    const xlsx = await makeXlsx([
+      {
+        name: "Forderungen",
+        rows: [
+          ["Belegnr", "Name", "Betrag"],
+          ["RE-1", "Müller", "100"],
+          ["RE-2", "Meier", "200"],
+          ["RE-3", "Schulze", "300"],
+        ],
+      },
+    ]);
+    const bundle = await ingestFiles([{ filename: "liste.xlsx", data: xlsx }]);
+    const out = await exec(readTableTool(bundle), {
+      doc_id: "doc-0000",
+      sheet: "Forderungen",
+    });
+    expect(out).toContain("header: Belegnr | Name | Betrag");
+    expect(out).toContain("1: RE-1 | Müller | 100");
+    expect(out).toContain("3: RE-3 | Schulze | 300");
+    expect(out).not.toContain("not shown");
+    const windowed = await exec(readTableTool(bundle), {
+      doc_id: "doc-0000",
+      start_row: 2,
+      max_rows: 1,
+    });
+    expect(windowed).toContain("2: RE-2 | Meier | 200");
+    expect(windowed).toContain("[rows 3..3 not shown");
+    await expect(
+      exec(readTableTool(bundle), { doc_id: "doc-0000", sheet: "Nope" }),
+    ).rejects.toThrow(/unknown sheet/);
   });
 });
 

@@ -308,7 +308,9 @@ export function WorklistPage() {
           />
         ) : (
           <div className="panel empty-detail">
-            <p className="muted">Vorgang aus der Liste wählen — der Chat öffnet hier.</p>
+            <p className="muted">
+              Vorgang aus der Liste wählen — Dokumentvorschau und Chat öffnen hier.
+            </p>
           </div>
         )}
       </div>

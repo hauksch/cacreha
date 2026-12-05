@@ -17,4 +17,5 @@ export { extractXml } from "./extract/xml.ts";
 export { extractZip, isXlsxContainer, listZipMembers } from "./extract/zip.ts";
 export * from "./ingest.ts";
 export * from "./metadata.ts";
+export * from "./tabular.ts";
 export * from "./types.ts";

@@ -299,7 +299,14 @@ export function buildDemoScripts(): Record<string, DemoScript> {
       responses: [
         fauxAssistantMessage([call("list_sheets", { doc_id: "doc-0000" })], toolUse),
         fauxAssistantMessage(
-          [call("read_document", { doc_id: "doc-0000", section: "sheet-1" })],
+          [
+            call("read_table", {
+              doc_id: "doc-0000",
+              sheet: "Forderungen",
+              start_row: 1,
+              max_rows: 50,
+            }),
+          ],
           toolUse,
         ),
         fauxAssistantMessage([call("submit_iff", sammellisteIff)], toolUse),
