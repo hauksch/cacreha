@@ -117,13 +117,14 @@ export async function seedDemo(
         {
           clientno: "4711",
           existing_case_number: null,
-          debtor: {
-            name: { first_name: "Demo", name1: "Debtor", name2: "", name3: "" },
-            persontype: 1,
-            legalform: "",
-            address: { street: "Demoweg 9", zip: "12345", city: "Musterstadt", country: "DE" },
-          },
-          subdebtors: [],
+          debtors: [
+            {
+              name: { first_name: "Demo", name1: "Debtor", name2: "", name3: "" },
+              persontype: 1,
+              legalform: "",
+              address: { street: "Demoweg 9", zip: "12345", city: "Musterstadt", country: "DE" },
+            },
+          ],
           events: [
             { code: "H05", amount: 500, date: "2026-03-01", voucher_no: `RE-${spec.suffix}` },
           ],

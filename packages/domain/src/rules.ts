@@ -12,7 +12,7 @@ export interface RuleViolation {
   rule_id: string;
   /** Index of the offending case, or -1 for document-level findings. */
   case_index: number;
-  /** Dot path into the IFF, e.g. `cases[0].debtor.name.name1`. */
+  /** Dot path into the IFF, e.g. `cases[0].debtors[0].name.name1`. */
   path: string;
   severity: "error" | "warning";
   message: string;
@@ -72,22 +72,22 @@ export function checkIff(input: unknown, ctx: RuleContext = defaultRuleContext()
     const casePath = `cases[${caseIndex}]`;
     const isExistingCase = c.existing_case_number !== null;
 
-    if (isExistingCase && (c.debtor !== null || c.subdebtors.length > 0)) {
+    if (isExistingCase && c.debtors.length > 0) {
       add(
         "error",
         "R-EXISTING-CASE-DEBTOR",
         caseIndex,
-        `${casePath}.debtor`,
+        `${casePath}.debtors`,
         "existing case must be referenced by case number only — no debtor objects allowed",
       );
     }
-    if (!isExistingCase && c.debtor === null) {
+    if (!isExistingCase && c.debtors.length === 0) {
       add(
         "error",
         "R-DEBTOR-REQUIRED",
         caseIndex,
-        `${casePath}.debtor`,
-        "new case requires a debtor",
+        `${casePath}.debtors`,
+        "new case requires at least one debtor",
       );
     }
 
@@ -109,35 +109,16 @@ export function checkIff(input: unknown, ctx: RuleContext = defaultRuleContext()
     }
 
     if (!isExistingCase) {
-      if (c.debtor !== null) {
-        checkDebtor(caseIndex, casePath, "debtor", c.debtor, ctx, add, "error");
-        if (c.debtor.persontype === 0 && c.subdebtors.length === 0) {
+      // Every provided debtor is a real person: persontype 0 (unknown) is not
+      // acceptable anywhere — the composite SG main debtor is derived at export.
+      c.debtors.forEach((debtor, debtorIndex) => {
+        checkDebtor(caseIndex, casePath, `debtors[${debtorIndex}]`, debtor, ctx, add);
+        if (debtor.persontype === 0) {
           add(
             "error",
             "R-PERSONTYPE-ZERO",
             caseIndex,
-            `${casePath}.debtor.persontype`,
-            "persontype must not be 0 (unknown)",
-          );
-        }
-        if (c.subdebtors.length > 0 && !c.debtor.name.name1.startsWith("SG")) {
-          add(
-            "warning",
-            "R-SG-PREFIX-EXPECTED",
-            caseIndex,
-            `${casePath}.debtor.name.name1`,
-            "Schuldnermeinschaft: composite debtor name1 is expected to start with „SG“",
-          );
-        }
-      }
-      c.subdebtors.forEach((sub, subIndex) => {
-        checkDebtor(caseIndex, casePath, `subdebtors[${subIndex}]`, sub, ctx, add, "warning");
-        if (sub.persontype === 0) {
-          add(
-            "error",
-            "R-PERSONTYPE-ZERO",
-            caseIndex,
-            `${casePath}.subdebtors[${subIndex}].persontype`,
+            `${casePath}.debtors[${debtorIndex}].persontype`,
             "persontype must not be 0 (unknown)",
           );
         }
@@ -247,10 +228,10 @@ function checkInterest(
     );
     return;
   }
-
   if (interest.definition === "client_setting") return; // the client's configured „Konditionen“
 
   const rate = interest.definition === "fixed" ? interest.rate_pct : interest.factor_pct;
+
   if (rate < 0 || rate > 50) {
     add(
       "warning",
@@ -276,7 +257,7 @@ function checkInterest(
 }
 
 function expectedFactor(c: Case, ctx: RuleContext): number | null {
-  const pt = c.debtor?.persontype ?? 0;
+  const pt = c.debtors[0]?.persontype ?? 0;
   if (pt === 1 || pt === 2 || pt === 3) return ctx.standardFactors.natural;
   if (pt === 4 || pt === 5) return ctx.standardFactors.legal;
   return null; // persontype 0: no assumption
@@ -337,7 +318,6 @@ function checkDebtor(
   debtor: Debtor,
   ctx: RuleContext,
   add: Add,
-  addressSeverity: "error" | "warning",
 ): void {
   const path = `${casePath}.${fieldPath}`;
   const nameFields: Array<[string, string]> = [
@@ -367,7 +347,7 @@ function checkDebtor(
   });
   if (missingAddress.length > 0) {
     add(
-      addressSeverity,
+      "error",
       "R-ADDRESS-INCOMPLETE",
       caseIndex,
       `${path}.address`,

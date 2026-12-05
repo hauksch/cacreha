@@ -1,6 +1,13 @@
 import { XMLBuilder } from "fast-xml-parser";
-import type { Address, Debtor, Iff } from "./iff.ts";
-import { checkIff, defaultRuleContext, type RuleContext } from "./rules.ts";
+import { type Address, type Debtor, type Iff, Persontype } from "./iff.ts";
+import { deriveSgDebtorName } from "./name-splitter.ts";
+import {
+  checkIff,
+  defaultRuleContext,
+  type RuleCheckResult,
+  type RuleContext,
+  type RuleViolation,
+} from "./rules.ts";
 import type { SerializeResult, SerializerAdapter } from "./serializer.ts";
 
 /**
@@ -18,29 +25,72 @@ const builder = new XMLBuilder({
   attributeNamePrefix: "@_",
 });
 
+/**
+ * Derives the composite „Schuldnermeinschaft“ main debtor from two or more
+ * debtors: name „SG“ + surname list (see deriveSgDebtorName), persontype 0,
+ * address of the first debtor. The IFF itself never carries this debtor.
+ */
+export function deriveSgDebtor(debtors: Debtor[]): Debtor | null {
+  if (debtors.length < 2) return null;
+  const name = deriveSgDebtorName(
+    debtors.map((d) => d.name.name1),
+    40,
+  );
+  if (name === null) return null;
+  return {
+    name,
+    persontype: Persontype.Unknown,
+    legalform: "",
+    address: debtors[0]!.address,
+  };
+}
+
 export const placeholderXmlAdapter: SerializerAdapter = {
   id: "placeholder-xml",
   version: "0.1-placeholder",
-  check(iff, ctx: RuleContext = defaultRuleContext()) {
-    return checkIff(iff, ctx);
+  check(iff, ctx: RuleContext = defaultRuleContext()): RuleCheckResult {
+    const base = checkIff(iff, ctx);
+    if (!base.ok) return base;
+    // Adapter-specific conversion check: the derived SG name must fit the
+    // letterhead fields, otherwise the case cannot be converted.
+    const violations: RuleViolation[] = [];
+    iff.cases.forEach((c, caseIndex) => {
+      if (c.debtors.length > 1 && deriveSgDebtor(c.debtors) === null) {
+        violations.push({
+          rule_id: "R-SG-NAME-OVERFLOW",
+          case_index: caseIndex,
+          path: `${`cases[${caseIndex}]`}.debtors`,
+          severity: "error",
+          message: "surnames of the Schuldnermeinschaft do not fit into the SG letterhead fields",
+        });
+      }
+    });
+    return {
+      ...base,
+      ok: violations.length === 0,
+      violations: [...base.violations, ...violations],
+    };
   },
   serialize(iff: Iff): SerializeResult {
     const doc = {
       caseExport: {
         "@_version": "1.0",
         "@_workItemId": iff.work_item_id,
-        case: iff.cases.map((c, index) => ({
-          "@_index": String(index + 1),
-          client: { "@_clientNo": c.clientno },
-          ...(c.existing_case_number !== null
-            ? { existingCaseNumber: { "#text": c.existing_case_number } }
-            : {}),
-          ...(c.debtor !== null ? { debtor: debtorToXml(c.debtor) } : {}),
-          ...(c.subdebtors.length > 0
-            ? { subdebtors: { debtor: c.subdebtors.map(debtorToXml) } }
-            : {}),
-          events: { event: c.events.map(eventToXml) },
-        })),
+        case: iff.cases.map((c, index) => {
+          // One debtor is carried as-is; a Schuldnermeinschaft derives the
+          // composite main debtor deterministically here.
+          const main = c.debtors.length > 1 ? deriveSgDebtor(c.debtors) : (c.debtors[0] ?? null);
+          return {
+            "@_index": String(index + 1),
+            client: { "@_clientNo": c.clientno },
+            ...(c.existing_case_number !== null
+              ? { existingCaseNumber: { "#text": c.existing_case_number } }
+              : {}),
+            ...(main !== null ? { debtor: debtorToXml(main) } : {}),
+            ...(c.debtors.length > 1 ? { subdebtors: { debtor: c.debtors.map(debtorToXml) } } : {}),
+            events: { event: c.events.map(eventToXml) },
+          };
+        }),
       },
     };
     const body = builder.build(doc);

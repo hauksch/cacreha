@@ -56,13 +56,14 @@ const VALID_IFF = {
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
-        persontype: 1,
-        legalform: "",
-        address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-      },
-      subdebtors: [],
+      debtors: [
+        {
+          name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
+          persontype: 1,
+          legalform: "",
+          address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
+        },
+      ],
       events: [{ code: "H05", amount: 1200, date: "2026-03-01", voucher_no: "RE-1" }],
     },
   ],
@@ -587,7 +588,7 @@ describe("monitoring aggregates", () => {
     const iff = structuredClone(VALID_IFF);
     iff.work_item_id = itemId;
     const bad = structuredClone(iff);
-    (bad.cases[0]!.debtor as { persontype: number }).persontype = 0;
+    bad.cases[0]!.debtors[0]!.persontype = 0;
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall("submit_iff", bad)], { stopReason: "toolUse" }),
       fauxAssistantMessage([fauxToolCall("submit_iff", iff)], { stopReason: "toolUse" }),

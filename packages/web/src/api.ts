@@ -85,8 +85,7 @@ export interface DocSections {
 export interface IffCase {
   clientno: string;
   existing_case_number: string | null;
-  debtor: DebtorShape | null;
-  subdebtors: DebtorShape[];
+  debtors: DebtorShape[];
   events: Array<{
     code: string;
     amount: number;

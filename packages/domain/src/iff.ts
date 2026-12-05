@@ -105,10 +105,12 @@ export const caseSchema = z.object({
   clientno: z.string().min(1),
   /** Set ⇒ existing case in the Fachanwendung; no debtor objects are required or allowed. */
   existing_case_number: z.string().min(1).nullable(),
-  /** The main debtor. For a „Schuldnermeinschaft“ this is the composite SG debtor. */
-  debtor: debtorSchema.nullable(),
-  /** Additional real persons behind a composite SG debtor („Schuldnermeinschaft“). */
-  subdebtors: z.array(debtorSchema),
+  /**
+   * The real debtors of the case. For a „Schuldnermeinschaft“ (two or more
+   * debtors) the composite SG main debtor is derived deterministically at
+   * export conversion — the IFF never carries it.
+   */
+  debtors: z.array(debtorSchema),
   events: z.array(eventSchema).min(1),
 });
 export type Case = z.infer<typeof caseSchema>;

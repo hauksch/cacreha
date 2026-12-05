@@ -8,13 +8,7 @@ interface IffLike {
   cases: Array<{
     clientno: string;
     existing_case_number: string | null;
-    debtor: {
-      name: { first_name: string; name1: string; name2: string; name3: string };
-      persontype: number;
-      legalform: string;
-      address: { street: string; zip: string; city: string; country: string };
-    } | null;
-    subdebtors: Array<{
+    debtors: Array<{
       name: { first_name: string; name1: string; name2: string; name3: string };
       persontype: number;
       legalform: string;
@@ -38,13 +32,14 @@ function validIff(): IffLike {
       {
         clientno: "4711",
         existing_case_number: null,
-        debtor: {
-          name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
-          persontype: 1,
-          legalform: "",
-          address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-        },
-        subdebtors: [],
+        debtors: [
+          {
+            name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
+            persontype: 1,
+            legalform: "",
+            address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
+          },
+        ],
         events: [
           { code: "H05", amount: 1200, date: "2026-03-01", voucher_no: "RE-2026-041" },
           { code: "K01", amount: 19.35, date: "2026-03-02" },

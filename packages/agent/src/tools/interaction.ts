@@ -60,8 +60,10 @@ export function iffParameterSchema() {
       obj({
         clientno: str({ description: "Mandant („Gläubiger“)" }),
         existing_case_number: nullable(str()),
-        debtor: nullable(debtor),
-        subdebtors: arr(debtor),
+        debtors: arr(debtor, {
+          description:
+            "Die echten Schuldner (1..n). Bei „Schuldnermeinschaft“ werden ≥ 2 angegeben — der komposite SG-Hauptdebitor wird beim Export automatisch abgeleitet und gehört NICHT hier hinein.",
+        }),
         events: arr(event),
       }),
     ),

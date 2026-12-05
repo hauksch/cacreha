@@ -1,3 +1,4 @@
+import { deriveSgDebtorName } from "@cch/domain";
 import { useState } from "react";
 import type { IffCase } from "../api.ts";
 
@@ -45,9 +46,8 @@ export function IffReview({ iffJson }: { iffJson: string }) {
                 <span className="badge">bestehender Fall {c.existing_case_number}</span>
               )}
             </div>
-            {c.debtor && <DebtorCard debtor={c.debtor} label="Debtor" />}
-            {c.subdebtors.map((sub, si) => (
-              <DebtorCard key={si} debtor={sub} label={`Subdebitor ${si + 1}`} />
+            {c.debtors.map((debtor, di) => (
+              <DebtorCard key={di} debtor={debtor} label={`Debitor ${di + 1}`} />
             ))}
             <table className="list">
               <thead>
@@ -83,7 +83,7 @@ export function IffReview({ iffJson }: { iffJson: string }) {
   );
 }
 
-function DebtorCard({ debtor, label }: { debtor: IffCase["debtor"]; label: string }) {
+function DebtorCard({ debtor, label }: { debtor: IffCase["debtors"][number]; label: string }) {
   if (!debtor) return null;
   const n = debtor.name;
   const fullName = [n.first_name, n.name1, n.name2, n.name3].filter(Boolean).join(" · ");

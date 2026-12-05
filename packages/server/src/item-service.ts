@@ -34,6 +34,18 @@ function now(): string {
   return new Date().toISOString();
 }
 
+/** 1 → A, 26 → Z, 27 → AA (bijective base-26, uppercase). */
+function toLetters(n: number): string {
+  let remaining = n;
+  let out = "";
+  while (remaining > 0) {
+    const rem = (remaining - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    remaining = Math.floor((remaining - 1) / 26);
+  }
+  return out || "A";
+}
+
 function uuid(): string {
   return randomUUID().replaceAll("-", "");
 }
@@ -63,6 +75,20 @@ export class ItemService {
         "INSERT INTO audit_log (actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)",
       )
       .run(actorId, action, target, detail, now());
+  }
+
+  /**
+   * Upload titles are „YYYYMMDD-HHMMSS_<letter>“: the creation timestamp plus
+   * a letter sequence (A, B, …, Z, AA, …) so same-second uploads still sort
+   * alphabetically.
+   */
+  generateUploadTitle(now: Date = new Date()): string {
+    const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const row = this.#db.sqlite
+      .prepare("SELECT COUNT(*) AS n FROM work_items WHERE title LIKE ?")
+      .get(`${stamp}%`) as { n: number };
+    return `${stamp}_${toLetters(Number(row.n) + 1)}`;
   }
 
   /** Intake: store source files, run the deterministic ingest, persist the bundle. */

@@ -58,16 +58,17 @@ function fieldsToDebtorName(firstName: string, fields: string[]): DebtorName {
 
 /**
  * Build the composite „Schuldnermeinschaft“ debtor name:
- * `"SG" + surname1 + surname2 + …`, packed across name1/name2/name3 at
- * surname boundaries. Returns `null` when the surnames cannot fit.
+ * `"SG " + surname1 + " + " + surname2 + …` (spaces around the separator),
+ * packed across name1/name2/name3 at surname boundaries. Returns `null`
+ * when the surnames cannot fit within the letterhead fields.
  */
-export function buildSchuldnermeinschaftName(
+export function deriveSgDebtorName(
   surnames: string[],
   maxLength: number = MAX_NAME_FIELD_LENGTH,
 ): DebtorName | null {
   const cleaned = surnames.map((s) => s.trim()).filter((s) => s.length > 0);
   if (cleaned.length === 0) return null;
-  const fields = packSegments("SG", "", cleaned, maxLength);
+  const fields = packSegments("SG ", " + ", cleaned, maxLength);
   return fields === null ? null : fieldsToDebtorName("", fields);
 }
 

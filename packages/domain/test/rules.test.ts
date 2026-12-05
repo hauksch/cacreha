@@ -3,17 +3,33 @@ import { EventCodeTable } from "../src/event-codes.ts";
 import type { Case, Iff } from "../src/iff.ts";
 import { checkIff, defaultRuleContext, type RuleContext } from "../src/rules.ts";
 
+function debtor(
+  first: string,
+  name1: string,
+  persontype: Case["debtors"][number]["persontype"],
+  overrides: Partial<Pick<Case["debtors"][number], "legalform">> & {
+    address?: Partial<Case["debtors"][number]["address"]>;
+  } = {},
+): Case["debtors"][number] {
+  return {
+    name: { first_name: first, name1, name2: "", name3: "" },
+    persontype,
+    legalform: overrides.legalform ?? "",
+    address: {
+      street: "Musterweg 1",
+      zip: "12345",
+      city: "Musterstadt",
+      country: "DE",
+      ...overrides.address,
+    },
+  };
+}
+
 function makeCase(overrides: Partial<Case> = {}): Case {
   return {
     clientno: "4711",
     existing_case_number: null,
-    debtor: {
-      name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
-      persontype: 1,
-      legalform: "",
-      address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-    },
-    subdebtors: [],
+    debtors: [debtor("Max", "Mustermann", 1)],
     events: [{ code: "H05", amount: 1200, date: "2026-03-01", voucher_no: "RE-2026-041" }],
     ...overrides,
   };
@@ -54,8 +70,7 @@ describe("rule machine — happy path", () => {
       makeIff([
         makeCase({
           existing_case_number: "AZ-2026-001",
-          debtor: null,
-          subdebtors: [],
+          debtors: [],
           events: [{ code: "Z01", amount: 500, date: "2026-03-10" }],
         }),
       ]),
@@ -64,30 +79,11 @@ describe("rule machine — happy path", () => {
     expect(result.violations).toHaveLength(0);
   });
 
-  it("accepts a Schuldnermeinschaft: composite SG debtor with persontype 0 plus subdebtors", () => {
+  it("accepts a Schuldnermeinschaft expressed as multiple real debtors", () => {
     const result = checkIff(
       makeIff([
         makeCase({
-          debtor: {
-            name: { first_name: "", name1: "SGMüllerMeyer", name2: "", name3: "" },
-            persontype: 0,
-            legalform: "",
-            address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-          },
-          subdebtors: [
-            {
-              name: { first_name: "Max", name1: "Müller", name2: "", name3: "" },
-              persontype: 1,
-              legalform: "",
-              address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-            },
-            {
-              name: { first_name: "Anna", name1: "Meyer", name2: "", name3: "" },
-              persontype: 2,
-              legalform: "",
-              address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-            },
-          ],
+          debtors: [debtor("Max", "Müller", 1), debtor("Ursula Maria", "Müller-Brandenburger", 2)],
         }),
       ]),
     );
@@ -97,8 +93,8 @@ describe("rule machine — happy path", () => {
 });
 
 describe("rule machine — structural rules", () => {
-  it("R-DEBTOR-REQUIRED: new case without debtor", () => {
-    const result = checkIff(makeIff([makeCase({ debtor: null })]));
+  it("R-DEBTOR-REQUIRED: new case without debtors", () => {
+    const result = checkIff(makeIff([makeCase({ debtors: [] })]));
     expect(errorIds(result)).toContain("R-DEBTOR-REQUIRED");
     expect(result.ok).toBe(false);
   });
@@ -217,8 +213,7 @@ describe("rule machine — event rules", () => {
       makeIff([
         makeCase({
           existing_case_number: "AZ-2026-001",
-          debtor: null,
-          subdebtors: [],
+          debtors: [],
           events: [{ code: "Z01", amount: 100000, date: "2026-03-10" }],
         }),
       ]),
@@ -239,12 +234,7 @@ describe("rule machine — event rules", () => {
 describe("rule machine — interest rules", () => {
   function withVariableInterest(factor: number, persontype: 1 | 2 | 3 | 4 | 5) {
     return makeCase({
-      debtor: {
-        name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
-        persontype,
-        legalform: "",
-        address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-      },
+      debtors: [debtor("Max", "Mustermann", persontype)],
       events: [
         {
           code: "H05",
@@ -324,127 +314,68 @@ describe("rule machine — interest rules", () => {
 });
 
 describe("rule machine — debtor rules", () => {
-  it("R-PERSONTYPE-ZERO: unknown persontype on a plain debtor", () => {
+  it("R-PERSONTYPE-ZERO: unknown persontype is rejected for every debtor", () => {
     const c = makeCase();
-    c.debtor!.persontype = 0;
+    c.debtors[0]!.persontype = 0;
     const result = checkIff(makeIff([c]));
     expect(errorIds(result)).toContain("R-PERSONTYPE-ZERO");
   });
 
-  it("persontype 0 is tolerated for the composite debtor of a Schuldnermeinschaft", () => {
-    const c = makeCase({
-      debtor: {
-        name: { first_name: "", name1: "SGMüllerMeyer", name2: "", name3: "" },
-        persontype: 0,
-        legalform: "",
-        address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-      },
-      subdebtors: [
-        {
-          name: { first_name: "Max", name1: "Müller", name2: "", name3: "" },
-          persontype: 1,
-          legalform: "",
-          address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-        },
-      ],
-    });
-    const result = checkIff(makeIff([c]));
-    expect(errorIds(result)).not.toContain("R-PERSONTYPE-ZERO");
-  });
-
-  it("R-PERSONTYPE-ZERO: subdebtors must not be unknown", () => {
-    const c = makeCase({
-      debtor: {
-        name: { first_name: "", name1: "SGMüllerMeyer", name2: "", name3: "" },
-        persontype: 0,
-        legalform: "",
-        address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-      },
-      subdebtors: [
-        {
-          name: { first_name: "Max", name1: "Müller", name2: "", name3: "" },
-          persontype: 0,
-          legalform: "",
-          address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-        },
-      ],
-    });
+  it("persontype 0 is also rejected when further debtors are present (SG derivation happens at export)", () => {
+    const c = makeCase({ debtors: [debtor("Max", "Müller", 0), debtor("Anna", "Meyer", 2)] });
     const result = checkIff(makeIff([c]));
     expect(errorIds(result)).toContain("R-PERSONTYPE-ZERO");
   });
 
   it("R-NAME-LENGTH: 41 characters exceed the letterhead limit", () => {
     const c = makeCase();
-    c.debtor!.name.name1 = "X".repeat(41);
+    c.debtors[0]!.name.name1 = "X".repeat(41);
     const result = checkIff(makeIff([c]));
     expect(errorIds(result)).toContain("R-NAME-LENGTH");
   });
 
   it("40 characters are within the letterhead limit", () => {
     const c = makeCase();
-    c.debtor!.name.name1 = "X".repeat(40);
+    c.debtors[0]!.name.name1 = "X".repeat(40);
     const result = checkIff(makeIff([c]));
     expect(errorIds(result)).not.toContain("R-NAME-LENGTH");
   });
 
   it("R-NAME-REQUIRED: empty name1", () => {
     const c = makeCase();
-    c.debtor!.name.name1 = "";
+    c.debtors[0]!.name.name1 = "";
     const result = checkIff(makeIff([c]));
     expect(errorIds(result)).toContain("R-NAME-REQUIRED");
   });
 
-  it("R-SG-PREFIX-EXPECTED: composite debtor without SG prefix is a warning", () => {
-    const c = makeCase({
-      subdebtors: [
-        {
-          name: { first_name: "Max", name1: "Müller", name2: "", name3: "" },
-          persontype: 1,
-          legalform: "",
-          address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-        },
-      ],
-    });
-    const result = checkIff(makeIff([c]));
-    expect(warningIds(result)).toContain("R-SG-PREFIX-EXPECTED");
-    expect(result.ok).toBe(true);
-  });
-
-  it("R-ADDRESS-INCOMPLETE: missing city is an error on the debtor", () => {
+  it("R-ADDRESS-INCOMPLETE: missing city is an error on a debtor", () => {
     const c = makeCase();
-    c.debtor!.address.city = "";
+    c.debtors[0]!.address.city = "";
     const result = checkIff(makeIff([c]));
     expect(errorIds(result)).toContain("R-ADDRESS-INCOMPLETE");
   });
 
-  it("R-ADDRESS-INCOMPLETE: incomplete subdebtor address is a warning only", () => {
-    const c = makeCase({
-      debtor: {
-        name: { first_name: "", name1: "SGMüllerMeyer", name2: "", name3: "" },
-        persontype: 0,
-        legalform: "",
-        address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-      },
-      subdebtors: [
-        {
-          name: { first_name: "Max", name1: "Müller", name2: "", name3: "" },
-          persontype: 1,
-          legalform: "",
-          address: { street: "", zip: "", city: "", country: "DE" },
-        },
-      ],
-    });
+  it("R-ADDRESS-INCOMPLETE: missing country alone is a warning", () => {
+    const c = makeCase();
+    c.debtors[0]!.address.country = "";
     const result = checkIff(makeIff([c]));
     expect(errorIds(result)).not.toContain("R-ADDRESS-INCOMPLETE");
     expect(warningIds(result)).toContain("R-ADDRESS-INCOMPLETE");
   });
 
-  it("R-ADDRESS-INCOMPLETE: missing country alone is a warning", () => {
-    const c = makeCase();
-    c.debtor!.address.country = "";
-    const result = checkIff(makeIff([c]));
+  it("existing cases with debtors report the structural rule instead of debtor checks", () => {
+    const result = checkIff(
+      makeIff([
+        makeCase({
+          existing_case_number: "AZ-1",
+          debtors: [debtor("Max", "Mustermann", 0)],
+          events: [{ code: "Z01", amount: 100, date: "2026-03-01" }],
+        }),
+      ]),
+    );
+    expect(errorIds(result)).toContain("R-EXISTING-CASE-DEBTOR");
+    expect(errorIds(result)).not.toContain("R-PERSONTYPE-ZERO");
     expect(errorIds(result)).not.toContain("R-ADDRESS-INCOMPLETE");
-    expect(warningIds(result)).toContain("R-ADDRESS-INCOMPLETE");
   });
 });
 
@@ -481,7 +412,7 @@ describe("rule machine — configurable context", () => {
   it("honors a custom name length limit", () => {
     const ctx: RuleContext = { ...defaultRuleContext(), nameMaxLength: 10 };
     const c = makeCase();
-    c.debtor!.name.name1 = "X".repeat(11);
+    c.debtors[0]!.name.name1 = "X".repeat(11);
     const result = checkIff(makeIff([c]), ctx);
     expect(errorIds(result)).toContain("R-NAME-LENGTH");
   });

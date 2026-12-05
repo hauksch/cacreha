@@ -140,7 +140,6 @@ export function WorklistPage() {
     if (!files || files.length === 0) return;
     setUploading(true);
     const form = new FormData();
-    form.append("title", files[0]?.name ?? "Vorgang");
     for (const file of files) form.append("file", file);
     api
       .upload(form)

@@ -213,8 +213,13 @@ export async function buildApp(
       }
 
       const isSystem = user.role === "system";
+      // Upload titles are generated (timestamp + letter); API callers may set
+      // their own title, otherwise the first filename is used.
+      const finalTitle = isSystem
+        ? title || sources[0]?.filename || "Vorgang"
+        : services.items.generateUploadTitle();
       const item = await services.items.createItem({
-        title: title || sources[0]?.filename || "Vorgang",
+        title: finalTitle,
         sources,
         createdBy: user.id,
         source: isSystem ? "api" : "upload",

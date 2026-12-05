@@ -5,9 +5,11 @@ import { AdminPage } from "./pages/AdminPage.tsx";
 import { LoginPage } from "./pages/Login.tsx";
 import { ReportingPage } from "./pages/ReportingPage.tsx";
 import { WorklistPage } from "./pages/Worklist.tsx";
+import { useTheme } from "./theme.ts";
 
 export function App() {
   const { user, loading, demo, logout } = useAuth();
+  const { theme, toggle } = useTheme();
   const navigate = useNavigate();
 
   if (loading) return <div className="center">lädt…</div>;
@@ -24,6 +26,13 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <strong>casecreationharness</strong>
+        <button
+          className="icon"
+          onClick={toggle}
+          title={theme === "dark" ? "Helles Design" : "Dunkles Design"}
+        >
+          {theme === "dark" ? "☀" : "☾"}
+        </button>
         {demo && (
           <span className="badge" style={{ color: "var(--danger)" }}>
             DEMO — Daten werden bei Neustart zurückgesetzt

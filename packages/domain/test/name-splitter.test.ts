@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildSchuldnermeinschaftName,
+  deriveSgDebtorName,
   MAX_NAME_FIELD_LENGTH,
   packSegments,
   splitFullName,
@@ -11,14 +11,16 @@ describe("packSegments", () => {
     expect(packSegments("", " ", ["Müller", "Schmidt"])).toEqual(["Müller Schmidt"]);
   });
 
-  it("glues the prefix to the first field", () => {
+  it("glues the prefix to the first field and joins with the separator", () => {
     expect(packSegments("SG", "", ["Müller", "Meyer"])).toEqual(["SGMüllerMeyer"]);
+    expect(packSegments("SG ", " + ", ["Müller", "Meyer"])).toEqual(["SG Müller + Meyer"]);
   });
 
   it("spills overflow into the next field at a boundary", () => {
     const a = "A".repeat(20);
     const b = "B".repeat(20);
     expect(packSegments("SG", "", [a, b])).toEqual([`SG${a}`, b]);
+    expect(packSegments("SG ", " + ", [a, b])).toEqual([`SG ${a}`, b]);
   });
 
   it("returns null when a single segment exceeds the limit", () => {
@@ -31,6 +33,7 @@ describe("packSegments", () => {
 
   it("returns null when prefix + first segment overflows an empty first field", () => {
     expect(packSegments("SG", "", ["X".repeat(39)])).toBeNull();
+    expect(packSegments("SG ", "", ["X".repeat(39)])).toBeNull();
   });
 
   it("returns null when nothing fits into the three surname fields", () => {
@@ -39,39 +42,39 @@ describe("packSegments", () => {
   });
 });
 
-describe("buildSchuldnermeinschaftName", () => {
-  it("concatenates SG + surnames into name1", () => {
-    expect(buildSchuldnermeinschaftName(["Müller", "Meyer"])).toEqual({
+describe("deriveSgDebtorName", () => {
+  it("joins surnames with spaces and a plus after the SG prefix", () => {
+    expect(deriveSgDebtorName(["Müller", "Meyer"])).toEqual({
       first_name: "",
-      name1: "SGMüllerMeyer",
+      name1: "SG Müller + Meyer",
       name2: "",
       name3: "",
     });
   });
 
-  it("breaks across name2 at surname boundaries", () => {
-    const name = buildSchuldnermeinschaftName(["Klein", "Großmann", "Winter", "Sommerfeld"]);
+  it("breaks across name2/name3 at surname boundaries", () => {
+    const name = deriveSgDebtorName(["Klein", "Großmann", "Winter", "Sommerfeld"]);
     expect(name).not.toBeNull();
-    const joined = `${name?.name1}${name?.name2}${name?.name3}`;
-    expect(joined).toBe("SGKleinGroßmannWinterSommerfeld");
+    const joined = [name?.name1, name?.name2, name?.name3].filter(Boolean).join(" + ");
+    expect(joined).toBe("SG Klein + Großmann + Winter + Sommerfeld");
     for (const field of [name?.name1, name?.name2, name?.name3]) {
       expect(field?.length).toBeLessThanOrEqual(MAX_NAME_FIELD_LENGTH);
     }
   });
 
   it("is deterministic regardless of spacing in the input", () => {
-    expect(buildSchuldnermeinschaftName([" Müller ", "Meyer"])).toEqual(
-      buildSchuldnermeinschaftName(["Müller", "Meyer"]),
+    expect(deriveSgDebtorName([" Müller ", "Meyer"])).toEqual(
+      deriveSgDebtorName(["Müller", "Meyer"]),
     );
   });
 
   it("returns null when the names cannot fit", () => {
     const long = Array.from({ length: 8 }, () => "Z".repeat(30));
-    expect(buildSchuldnermeinschaftName(long)).toBeNull();
+    expect(deriveSgDebtorName(long)).toBeNull();
   });
 
   it("returns null for empty input", () => {
-    expect(buildSchuldnermeinschaftName([])).toBeNull();
+    expect(deriveSgDebtorName([])).toBeNull();
   });
 });
 

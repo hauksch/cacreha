@@ -20,6 +20,15 @@ interface DocumentInfo {
   notes: string[];
 }
 
+interface ToolCallView {
+  toolCallId: string;
+  tool: string;
+  argsSummary: string;
+  running: boolean;
+  isError: boolean;
+  durationMs?: number;
+}
+
 const RUNNABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
 
 /** The embedded chat/review pane for one work item (right side of the worklist). */
@@ -43,6 +52,7 @@ export function ItemDetail({
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<string | undefined>();
   const [events, setEvents] = useState<string[]>([]);
+  const [toolCalls, setToolCalls] = useState<ToolCallView[]>([]);
   const chatRef = useRef<HTMLDivElement>(null);
   const canWork =
     item?.assigned_user_id === user?.id || user?.role === "teamleader" || user?.role === "admin";
@@ -67,6 +77,7 @@ export function ItemDetail({
     setMessages([]);
     setSubmissions([]);
     setEvents([]);
+    setToolCalls([]);
     setDraft("");
     setReplyTo(undefined);
     setViewerDocId(undefined);
@@ -89,7 +100,43 @@ export function ItemDetail({
         onChanged();
       }
       if (type === "agent_event") {
-        const payload = envelope.payload as { type?: string } | undefined;
+        const payload = envelope.payload as
+          | {
+              type?: string;
+              toolCallId?: string;
+              toolName?: string;
+              args?: Record<string, unknown>;
+              result?: unknown;
+              isError?: boolean;
+              durationMs?: number;
+            }
+          | undefined;
+        if (payload?.type === "tool_execution_start" && payload.toolCallId) {
+          setToolCalls((prev) => [
+            ...prev.filter((t) => t.toolCallId !== payload.toolCallId),
+            {
+              toolCallId: payload.toolCallId!,
+              tool: payload.toolName ?? "?",
+              argsSummary: describeArgs(payload.toolName ?? "", payload.args),
+              running: true,
+              isError: false,
+            },
+          ]);
+        }
+        if (payload?.type === "tool_execution_end" && payload.toolCallId) {
+          setToolCalls((prev) =>
+            prev.map((t) =>
+              t.toolCallId === payload.toolCallId
+                ? {
+                    ...t,
+                    running: false,
+                    isError: payload.isError === true,
+                    durationMs: payload.durationMs,
+                  }
+                : t,
+            ),
+          );
+        }
         if (payload?.type === "message_end") refresh();
       }
     });
@@ -161,6 +208,22 @@ export function ItemDetail({
           {messages.map((m) => (
             <MessageBubble key={m.id} message={m} onReply={(mid) => setReplyTo(mid)} />
           ))}
+          {toolCalls.length > 0 && (
+            <div className="tool-feed">
+              {toolCalls.map((t) => (
+                <div key={t.toolCallId} className={`tool-entry ${t.isError ? "tool-error" : ""}`}>
+                  <span className={`tool-dot ${t.running ? "tool-running" : ""}`} />
+                  <strong>{TOOL_LABELS[t.tool] ?? t.tool}</strong>
+                  {t.argsSummary && <span className="kv"> — {t.argsSummary}</span>}
+                  <span className="kv tool-state">
+                    {t.running
+                      ? "läuft…"
+                      : `${t.isError ? "Fehler" : "ok"}${t.durationMs !== undefined ? `, ${(t.durationMs / 1000).toFixed(1)} s` : ""}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {events.slice(-8).map((e, i) => (
             <div key={`ev-${i}`} className="event">
               {e}
@@ -243,6 +306,33 @@ export function ItemDetail({
   );
 }
 
+const TOOL_LABELS: Record<string, string> = {
+  list_documents: "Dokumentliste",
+  read_document: "Dokument lesen",
+  search_text: "Textsuche",
+  list_sheets: "Tabellenübersicht",
+  read_table: "Tabellenausschnitt",
+  ocr_page: "OCR",
+  ocr_status: "OCR-Status",
+  ask_user: "Rückfrage",
+  submit_iff: "IFF eingereicht",
+};
+
+function describeArgs(tool: string, args: Record<string, unknown> | undefined): string {
+  if (!args) return "";
+  const parts: string[] = [];
+  if (typeof args.query === "string") parts.push(`„${String(args.query).slice(0, 60)}“`);
+  if (typeof args.doc_id === "string") parts.push(args.doc_id);
+  if (typeof args.section === "string") parts.push(args.section);
+  if (typeof args.sheet === "string") parts.push(args.sheet);
+  if (typeof args.question === "string") parts.push(`„${String(args.question).slice(0, 70)}…“`);
+  if (typeof args.page === "number") parts.push(`Seite ${args.page}`);
+  const iff = args as { cases?: unknown[] };
+  if (Array.isArray(iff.cases)) parts.push(`${iff.cases.length} Fall/Fälle`);
+  if (parts.length === 0 && tool === "list_documents") parts.push("alle Dokumente");
+  return parts.join(", ");
+}
+
 function describeEvent(envelope: Record<string, unknown>): string {
   const type = String(envelope.type);
   if (type === "run_started") return "— Agent-Lauf gestartet";
@@ -257,8 +347,7 @@ function describeEvent(envelope: Record<string, unknown>): string {
   }
   if (type === "signed_off") return "— Freigabe erteilt";
   if (type === "agent_event") {
-    const payload = envelope.payload as { type?: string; toolName?: string } | undefined;
-    if (payload?.type === "tool_execution_start") return `· Werkzeug: ${payload.toolName}`;
+    const payload = envelope.payload as { type?: string } | undefined;
     if (payload?.type === "turn_end") return "· Antwort abgeschlossen";
   }
   return "";

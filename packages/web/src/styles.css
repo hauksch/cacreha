@@ -8,16 +8,71 @@
   --danger: #b3312c;
   --ok: #1d7a45;
   --warn: #9a6b0f;
+  --soft: #eef1f5;
+  --user-msg: #e6efff;
+  --question-bg: #fff6df;
+  --question-line: #e7d08d;
+  --hover: #f0f4fb;
+  --selected: #e6efff;
+}
+:root[data-theme="dark"] {
+  --bg: #14181e;
+  --panel: #1d232b;
+  --line: #333b45;
+  --text: #dde3ea;
+  --muted: #96a0ac;
+  --accent: #7aa2ff;
+  --danger: #e0706a;
+  --ok: #57b47d;
+  --warn: #d3a44a;
+  --soft: #262e38;
+  --user-msg: #243450;
+  --question-bg: #33301f;
+  --question-line: #5c5230;
+  --hover: #242c36;
+  --selected: #243450;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181e;
+    --panel: #1d232b;
+    --line: #333b45;
+    --text: #dde3ea;
+    --muted: #96a0ac;
+    --accent: #7aa2ff;
+    --danger: #e0706a;
+    --ok: #57b47d;
+    --warn: #d3a44a;
+    --soft: #262e38;
+    --user-msg: #243450;
+    --question-bg: #33301f;
+    --question-line: #5c5230;
+    --hover: #242c36;
+    --selected: #243450;
+  }
 }
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
-  font-size: 14px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.3;
+}
+pre,
+code,
+.kv {
+  font-family:
+    "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
 }
 button {
   border: 1px solid var(--line);
@@ -94,7 +149,7 @@ table.list td {
   padding: 2px 8px;
   border-radius: 10px;
   font-size: 12px;
-  background: #eef1f5;
+  background: var(--soft);
   border: 1px solid var(--line);
 }
 .badge.running {
@@ -126,16 +181,16 @@ table.list td {
 }
 .msg.user {
   align-self: flex-end;
-  background: #e6efff;
+  background: var(--user-msg);
 }
 .msg.assistant {
   align-self: flex-start;
-  background: #eef1f5;
+  background: var(--soft);
 }
 .msg.question {
   align-self: flex-start;
-  background: #fff6df;
-  border: 1px solid #e7d08d;
+  background: var(--question-bg);
+  border: 1px solid var(--question-line);
 }
 .findings .error {
   color: var(--danger);
@@ -174,7 +229,7 @@ table.list td {
   color: var(--muted);
 }
 pre.json {
-  background: #f2f4f7;
+  background: var(--soft);
   padding: 10px;
   border-radius: 6px;
   overflow-x: auto;
@@ -226,10 +281,10 @@ pre.json {
   font-weight: 500;
 }
 tr.selected td {
-  background: #e6efff;
+  background: var(--user-msg);
 }
 .list-panel tbody tr:hover td {
-  background: #f0f4fb;
+  background: var(--hover);
   cursor: pointer;
 }
 button.icon {
@@ -260,14 +315,14 @@ button.icon {
   height: 68vh;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: white;
+  background: var(--panel);
 }
 .viewer-image {
   max-width: 100%;
   max-height: 68vh;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: white;
+  background: var(--panel);
 }
 .viewer-body {
   margin-top: 10px;
@@ -338,7 +393,7 @@ button.icon {
 }
 .bar-track {
   flex: 1;
-  background: #eef1f5;
+  background: var(--soft);
   border-radius: 4px;
   height: 16px;
   overflow: hidden;
@@ -350,13 +405,52 @@ button.icon {
 .verdict {
   padding: 10px 14px;
   border-radius: 8px;
-  background: #eef1f5;
+  background: var(--soft);
   margin-bottom: 12px;
 }
 .verdict-win {
-  background: #e3f3e9;
+  background: var(--soft);
   border: 1px solid var(--ok);
 }
 .wrap {
   flex-wrap: wrap;
+}
+
+.tool-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.tool-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.tool-entry.tool-error strong {
+  color: var(--danger);
+}
+.tool-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex-shrink: 0;
+  align-self: center;
+}
+.tool-dot.tool-running {
+  background: var(--accent);
+  animation: pulse 1s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+.tool-state {
+  margin-left: auto;
 }

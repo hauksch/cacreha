@@ -21,19 +21,26 @@ export interface DemoScript {
 
 const ADDR_DE = { street: "", zip: "12345", city: "Musterstadt", country: "DE" };
 
+const toolUse = { stopReason: "toolUse" as const };
+
+/** fauxToolCall requires JsonObject; demo payloads are hand-written literals. */
+const call = (name: string, args: object): ReturnType<typeof fauxToolCall> =>
+  fauxToolCall(name, args as unknown as JsonObject);
+
 const rechnungIff = {
   iff_version: "1.0",
   cases: [
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
-        persontype: 1,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Musterweg 1" },
-      },
-      subdebtors: [],
+      debtors: [
+        {
+          name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
+          persontype: 1,
+          legalform: "",
+          address: { ...ADDR_DE, street: "Musterweg 1" },
+        },
+      ],
       events: [{ code: "H05", amount: 1200, date: "2026-03-01", voucher_no: "RE-2026-041" }],
     },
   ],
@@ -45,13 +52,14 @@ const scanIff = {
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        name: { first_name: "Erika", name1: "Musterfrau", name2: "", name3: "" },
-        persontype: 2,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Musterweg 2" },
-      },
-      subdebtors: [],
+      debtors: [
+        {
+          name: { first_name: "Erika", name1: "Musterfrau", name2: "", name3: "" },
+          persontype: 2,
+          legalform: "",
+          address: { ...ADDR_DE, street: "Musterweg 2" },
+        },
+      ],
       events: [{ code: "H05", amount: 350, date: "2026-02-28", voucher_no: "RE-2026-089" }],
     },
   ],
@@ -63,13 +71,14 @@ const regelverstoßFirst = {
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        name: { first_name: "Klaus", name1: "Mustermann", name2: "", name3: "" },
-        persontype: 1,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Musterweg 5" },
-      },
-      subdebtors: [],
+      debtors: [
+        {
+          name: { first_name: "Klaus", name1: "Mustermann", name2: "", name3: "" },
+          persontype: 1,
+          legalform: "",
+          address: { ...ADDR_DE, street: "Musterweg 5" },
+        },
+      ],
       events: [
         { code: "H05", amount: 1000, date: "2026-03-05", voucher_no: "RE-2026-100" },
         { code: "Z01", amount: 1500, date: "2026-03-06" },
@@ -84,13 +93,14 @@ const regelverstoßFixed = {
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        name: { first_name: "Klaus", name1: "Mustermann", name2: "", name3: "" },
-        persontype: 1,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Musterweg 5" },
-      },
-      subdebtors: [],
+      debtors: [
+        {
+          name: { first_name: "Klaus", name1: "Mustermann", name2: "", name3: "" },
+          persontype: 1,
+          legalform: "",
+          address: { ...ADDR_DE, street: "Musterweg 5" },
+        },
+      ],
       events: [
         { code: "H05", amount: 1000, date: "2026-03-05", voucher_no: "RE-2026-100" },
         { code: "Z01", amount: 1000, date: "2026-03-06" },
@@ -105,28 +115,12 @@ const schuldnermeinschaftFirst = {
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        // Naive concatenation of full display names — 45 characters, rejected.
-        name: {
-          first_name: "",
-          name1: "SGMax MüllerUrsula Maria Müller-Brandenburger",
-          name2: "",
-          name3: "",
-        },
-        persontype: 0,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Musterallee 3" },
-      },
-      subdebtors: [
+      // First attempt: the model still delivers a composite-style debtor with
+      // persontype 0 — rejected by the rule machine.
+      debtors: [
         {
           name: { first_name: "Max", name1: "Müller", name2: "", name3: "" },
-          persontype: 1,
-          legalform: "",
-          address: { ...ADDR_DE, street: "Musterallee 3" },
-        },
-        {
-          name: { first_name: "Ursula Maria", name1: "Müller-Brandenburger", name2: "", name3: "" },
-          persontype: 2,
+          persontype: 0,
           legalform: "",
           address: { ...ADDR_DE, street: "Musterallee 3" },
         },
@@ -142,14 +136,7 @@ const schuldnermeinschaftFixed = {
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        // Surname-only packing: „SG“ + Müller + Müller-Brandenburger = 28 chars.
-        name: { first_name: "", name1: "SGMüllerMüller-Brandenburger", name2: "", name3: "" },
-        persontype: 0,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Musterallee 3" },
-      },
-      subdebtors: [
+      debtors: [
         {
           name: { first_name: "Max", name1: "Müller", name2: "", name3: "" },
           persontype: 1,
@@ -174,8 +161,7 @@ const bestandsfallIff = {
     {
       clientno: "4711",
       existing_case_number: "202618774",
-      debtor: null,
-      subdebtors: [],
+      debtors: [],
       events: [{ code: "Z01", amount: 250, date: "2026-03-05" }],
     },
   ],
@@ -187,47 +173,44 @@ const sammellisteIff = {
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        name: { first_name: "Hanne", name1: "Muster", name2: "", name3: "" },
-        persontype: 2,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Musterstrasse 10" },
-      },
-      subdebtors: [],
+      debtors: [
+        {
+          name: { first_name: "Hanne", name1: "Muster", name2: "", name3: "" },
+          persontype: 2,
+          legalform: "",
+          address: { ...ADDR_DE, street: "Musterstrasse 10" },
+        },
+      ],
       events: [{ code: "H05", amount: 600, date: "2026-03-01", voucher_no: "RE-2026-201" }],
     },
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        name: { first_name: "Klaus", name1: "Mustermann", name2: "", name3: "" },
-        persontype: 1,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Beispielweg 4" },
-      },
-      subdebtors: [],
+      debtors: [
+        {
+          name: { first_name: "Klaus", name1: "Mustermann", name2: "", name3: "" },
+          persontype: 1,
+          legalform: "",
+          address: { ...ADDR_DE, street: "Beispielweg 4" },
+        },
+      ],
       events: [{ code: "H05", amount: 450, date: "2026-03-02", voucher_no: "RE-2026-202" }],
     },
     {
       clientno: "4711",
       existing_case_number: null,
-      debtor: {
-        name: { first_name: "Petra", name1: "Musterfrau", name2: "", name3: "" },
-        persontype: 2,
-        legalform: "",
-        address: { ...ADDR_DE, street: "Demoplatz 7" },
-      },
-      subdebtors: [],
+      debtors: [
+        {
+          name: { first_name: "Petra", name1: "Musterfrau", name2: "", name3: "" },
+          persontype: 2,
+          legalform: "",
+          address: { ...ADDR_DE, street: "Demoplatz 7" },
+        },
+      ],
       events: [{ code: "H05", amount: 720, date: "2026-03-03", voucher_no: "RE-2026-203" }],
     },
   ],
 };
-
-const toolUse = { stopReason: "toolUse" as const };
-
-/** fauxToolCall requires JsonObject; demo payloads are hand-written literals. */
-const call = (name: string, args: object): ReturnType<typeof fauxToolCall> =>
-  fauxToolCall(name, args as unknown as JsonObject);
 
 export function buildDemoScripts(): Record<string, DemoScript> {
   const scripts: Record<string, DemoScript> = {
@@ -268,7 +251,7 @@ export function buildDemoScripts(): Record<string, DemoScript> {
         ),
       ],
       askUserReplies: [
-        "Debtor: Erika Musterfrau, Musterweg 2, 12345 Musterstadt. Belegnummer RE-2026-089, offener Betrag 350,00 EUR, Dienstleistungsvertrag vom 28.02.2026.",
+        "Debitor: Erika Musterfrau, Musterweg 2, 12345 Musterstadt. Belegnummer RE-2026-089, offener Betrag 350,00 EUR, Dienstleistungsvertrag vom 28.02.2026.",
       ],
     },
     regelverstoß: {
@@ -294,7 +277,7 @@ export function buildDemoScripts(): Record<string, DemoScript> {
         fauxAssistantMessage([call("submit_iff", schuldnermeinschaftFirst)], toolUse),
         fauxAssistantMessage([call("submit_iff", schuldnermeinschaftFixed)], toolUse),
         fauxAssistantMessage(
-          "Schuldnermeinschaft angelegt: kompositer Debtor „SGMüllerMüller-Brandenburger“ mit den beiden echten Personen als Subdebitoren; Hauptforderung 800,00 EUR (H02, Kaufvertrag).",
+          "Schuldnermeinschaft erfasst: beide Personen als Debtoren. Der komposite SG-Hauptdebitor („SG Müller + Müller-Brandenburger“) wird beim Export automatisch abgeleitet; Hauptforderung 800,00 EUR (H02, Kaufvertrag).",
           { stopReason: "stop" },
         ),
       ],
