@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildApp } from "../app.ts";
 import { loadConfig } from "../config.ts";
+import { createZaiInferenceExecutor } from "../inference/zai-executor.ts";
 import { createAppServices } from "../services.ts";
 import { DemoExecutor } from "./demo-executor.ts";
 import { buildDemoScripts } from "./scripts.ts";
@@ -32,6 +33,7 @@ const CHEATSHEET = `
 `;
 
 async function main(): Promise<void> {
+  const inferenceDemo = process.argv.includes("--inference-demo");
   // Repo root, independent of the process cwd (npm run executes there, but be safe).
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
   const base = process.env.CCH_DATA_DIR ?? path.join(repoRoot, "data");
@@ -55,9 +57,29 @@ async function main(): Promise<void> {
     demoAutoAnswerMs: Number(process.env.CCH_DEMO_AUTOANSWER_MS ?? 15_000),
   };
 
+  // --inference-demo: runs execute against the real model (z.ai glm-5.3-flash,
+  // high reasoning). The API key is read from the secrets file at startup;
+  // contents are never logged.
+  let runExecutor;
+  let demoExecutor: DemoExecutor | undefined;
+  let demoScripts;
+  if (inferenceDemo) {
+    const keyFile =
+      process.env.CCH_API_KEY_FILE ?? path.join(repoRoot, "secrets", "zai-anthropic.key");
+    if (!existsSync(keyFile)) {
+      console.error(`--inference-demo: API-Key-Datei nicht gefunden: ${keyFile}`);
+      process.exit(1);
+    }
+    process.env.ZAI_API_KEY = readFileSync(keyFile, "utf8").trim();
+    runExecutor = createZaiInferenceExecutor({ thinkingLevel: "high" });
+    console.log("inference demo: echte LLM-Runs aktiv (z.ai glm-5.3-flash, high reasoning)");
+  } else {
+    demoExecutor = new DemoExecutor();
+    demoScripts = buildDemoScripts();
+  }
+
   const { services, queue } = createAppServices(config, {
-    // Production executor: absent in demo — scripted items are the only runs.
-    runExecutor: {
+    runExecutor: runExecutor ?? {
       model: () => {
         throw new Error("demo mode: nur skriptierte Vorgänge ausführen");
       },
@@ -67,8 +89,8 @@ async function main(): Promise<void> {
       thinkingLevel: () => "medium",
     },
     demo: true,
-    demoExecutor: new DemoExecutor(),
-    demoScripts: buildDemoScripts(),
+    demoExecutor,
+    demoScripts,
     demoAutoAnswerMs: config.demoAutoAnswerMs,
     demoInfo: {
       accounts: DEMO_ACCOUNTS.map(({ name, role, password }) => ({ name, role, password })),
@@ -82,6 +104,11 @@ async function main(): Promise<void> {
   await app.listen({ port: config.port, host: config.host });
 
   console.log(CHEATSHEET);
+  if (inferenceDemo) {
+    console.log(
+      "MODUS: --inference-demo — Runs nutzen das echte Modell (Kosten!). Reset durch Neustart.",
+    );
+  }
   console.log(`demo listening on http://${config.host}:${config.port} (frontend: ${webDistDir})`);
   const { exec } = await import("node:child_process");
   exec(`xdg-open http://${config.host}:${config.port}`, () => {});

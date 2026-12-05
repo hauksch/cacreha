@@ -77,7 +77,7 @@ async function schuldnerLetter(): Promise<Buffer> {
   return makePdf([
     "Mahnung - Mandant 4711",
     "",
-    "Max Mueller und Ursula Maria Mueller-Brandenburger",
+    "Max Müller und Ursula Maria Müller-Brandenburger",
     "Musterallee 3, 12345 Musterstadt",
     "",
     "offene Forderung aus Kaufvertrag (H02): 800,00 EUR",

@@ -18,7 +18,8 @@
     "contracts:generate": "npm run contracts:generate -w @cch/domain",
     "dev:server": "tsx packages/server/src/index.ts",
     "dev:web": "npm run dev -w @cch/web",
-    "demo": "tsx packages/server/src/demo/index.ts"
+    "demo": "tsx packages/server/src/demo/index.ts",
+    "e2e:ai": "CCH_RUN_INFERENCE_E2E=1 vitest run packages/server/test/inference.e2e.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
