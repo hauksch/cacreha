@@ -1,5 +1,6 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { type AppServices, buildApp } from "../app.ts";
 import { AuthService } from "../auth.ts";
 import { loadConfig } from "../config.ts";
@@ -39,10 +40,21 @@ const CHEATSHEET = `
 `;
 
 async function main(): Promise<void> {
-  const base = process.env.CCH_DATA_DIR ?? path.join(process.cwd(), "data");
+  // Repo root, independent of the process cwd (npm run executes there, but be safe).
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const base = process.env.CCH_DATA_DIR ?? path.join(repoRoot, "data");
   const dataDir = path.join(base, "demo");
   rmSync(dataDir, { recursive: true, force: true });
   mkdirSync(dataDir, { recursive: true });
+
+  // Serve the built SPA unless overridden; a demo without UI is pointless, so
+  // fail loudly with the fix instead of 404ing every route.
+  const webDistDir = process.env.CCH_WEB_DIST ?? path.join(repoRoot, "packages", "web", "dist");
+  if (!existsSync(path.join(webDistDir, "index.html"))) {
+    console.error(`Web-Frontend nicht gefunden unter ${webDistDir}`);
+    console.error("Bitte zuerst `npm run build` im Repository-Root ausführen.");
+    process.exit(1);
+  }
 
   const config = {
     ...loadConfig(),
@@ -94,12 +106,12 @@ async function main(): Promise<void> {
       accounts: DEMO_ACCOUNTS.map(({ name, role, password }) => ({ name, role, password })),
     },
   };
-  const app = await buildApp(services, { ...config, webDistDir: process.env.CCH_WEB_DIST });
+  const app = await buildApp(services, { ...config, webDistDir });
   queue.startWorker(config.queueConcurrency);
   await app.listen({ port: config.port, host: config.host });
 
   console.log(CHEATSHEET);
-  console.log(`demo listening on http://${config.host}:${config.port}`);
+  console.log(`demo listening on http://${config.host}:${config.port} (frontend: ${webDistDir})`);
   const { exec } = await import("node:child_process");
   exec(`xdg-open http://${config.host}:${config.port}`, () => {});
 }
