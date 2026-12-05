@@ -1,0 +1,371 @@
+import { randomUUID } from "node:crypto";
+import {
+  type AgentRunResult,
+  type ExperimentDefinition,
+  resolveVariant,
+  runCaseAgent,
+} from "@cch/agent";
+import { defaultRuleContext, type RuleContext } from "@cch/domain";
+import type { AgentEvent, AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import type { Model } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai";
+import type { ConfigService } from "./config-service.ts";
+import type { Db } from "./db.ts";
+import type { ItemService, WorkItem } from "./item-service.ts";
+
+export type Broadcaster = (itemId: string, envelope: Record<string, unknown>) => void;
+
+export interface RunExecutor {
+  model(): Model<never> | Model<any>;
+  streamFn(): StreamFn;
+  thinkingLevel(): "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+}
+
+/** Production executor: pi-ai registry with env-configured keys. */
+export function createPiExecutor(
+  provider: string,
+  modelId: string,
+  thinkingLevel: string,
+): RunExecutor {
+  const models = createModels();
+  const model = () => {
+    if (!modelId)
+      throw new Error(
+        "CCH_MODEL is not configured — set CCH_PROVIDER/CCH_MODEL for the LLM backend",
+      );
+    const model = models.getModel(provider, modelId);
+    if (!model) throw new Error(`model „${modelId}“ not found for provider „${provider}“`);
+    return model as Model<any>;
+  };
+  return {
+    model,
+    streamFn: () => models.streamSimple.bind(models) as unknown as StreamFn,
+    thinkingLevel: () => thinkingLevel as ReturnType<RunExecutor["thinkingLevel"]>,
+  };
+}
+
+function uuid(): string {
+  return randomUUID().replaceAll("-", "");
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+interface PendingQuestion {
+  resolve: (reply: string) => void;
+  messageId: string;
+}
+
+/**
+ * Executes agent runs for work items: persists runs/usage/tool calls/messages,
+ * bridges `ask_user` to the chat, and keeps item status + WebSocket in sync.
+ */
+export class RunService {
+  readonly #db: Db;
+  readonly #items: ItemService;
+  readonly #config: ConfigService;
+  readonly #broadcaster: Broadcaster;
+  readonly #executor: RunExecutor;
+  readonly #pendingQuestions = new Map<string, PendingQuestion>();
+
+  constructor(
+    db: Db,
+    items: ItemService,
+    config: ConfigService,
+    broadcaster: Broadcaster,
+    executor: RunExecutor,
+  ) {
+    this.#db = db;
+    this.#items = items;
+    this.#config = config;
+    this.#broadcaster = broadcaster;
+    this.#executor = executor;
+  }
+
+  /** Reply to a pending ask_user question posted into the chat. */
+  answerQuestion(itemId: string, messageId: string, reply: string): boolean {
+    const pending = [...this.#pendingQuestions.entries()].find(
+      ([, p]) => p.messageId === messageId,
+    );
+    if (!pending) return false;
+    const [runId, question] = pending;
+    this.#pendingQuestions.delete(runId);
+    this.#items.addMessage(itemId, runId, "user", reply, "answer");
+    this.#broadcaster(itemId, {
+      type: "user_message",
+      item_id: itemId,
+      run_id: runId,
+      payload: { content: reply },
+    });
+    question.resolve(reply);
+    const run = this.#db.sqlite.prepare("SELECT id FROM agent_runs WHERE id = ?").get(runId);
+    if (run) this.#items.setStatus(itemId, "running");
+    return true;
+  }
+
+  listExperiments(): ExperimentDefinition[] {
+    return (
+      this.#db.sqlite
+        .prepare("SELECT id, definition_json FROM experiments ORDER BY created_at")
+        .all() as Array<{ definition_json: string }>
+    ).map((r) => JSON.parse(r.definition_json) as ExperimentDefinition);
+  }
+
+  setExperiments(experiments: ExperimentDefinition[]): void {
+    this.#db.sqlite.prepare("DELETE FROM experiments").run();
+    for (const definition of experiments) {
+      this.#db.sqlite
+        .prepare("INSERT INTO experiments (id, definition_json, created_at) VALUES (?, ?, ?)")
+        .run(definition.id, JSON.stringify(definition), now());
+    }
+  }
+
+  async startRun(itemId: string, userId: string | null): Promise<string | { error: string }> {
+    const item = this.#items.getItem(itemId);
+    if (!item) return { error: "not found" };
+    if (item.status === "running" || item.status === "queued")
+      return { error: "a run is already active" };
+    const ingest = this.#items.ingestData(itemId);
+    if (!ingest) return { error: "item has no ingest data" };
+
+    let rules: RuleContext;
+    try {
+      rules = defaultRuleContext(this.#config.getEventCodes());
+    } catch {
+      rules = defaultRuleContext();
+    }
+
+    const experiments = this.listExperiments();
+    const resolved = resolveVariant(experiments, `${itemId}:${now()}`, item.attachment_types);
+
+    const runId = `run_${uuid()}`;
+    const model = this.#executor.model();
+    this.#db.sqlite
+      .prepare(
+        `INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?)`,
+      )
+      .run(
+        runId,
+        itemId,
+        userId,
+        model.id ?? "unknown",
+        this.#executor.thinkingLevel(),
+        resolved?.experiment.id ?? null,
+        resolved?.variant.key ?? null,
+        now(),
+      );
+    this.#items.setStatus(itemId, "queued");
+    this.#broadcaster(itemId, { type: "run_started", item_id: itemId, run_id: runId });
+
+    // Execute asynchronously; the HTTP call returns immediately.
+    void this.#execute(runId, item, ingest, rules, resolved?.variant.promptPatch).catch(
+      (error: unknown) => {
+        this.#db.sqlite
+          .prepare(
+            "UPDATE agent_runs SET status = 'failed', finished_at = ?, ended_reason = ? WHERE id = ?",
+          )
+          .run(now(), String(error), runId);
+        this.#items.setStatus(itemId, "failed");
+        this.#broadcaster(itemId, {
+          type: "run_failed",
+          item_id: itemId,
+          run_id: runId,
+          payload: { error: String(error) },
+        });
+      },
+    );
+    return runId;
+  }
+
+  async #execute(
+    runId: string,
+    item: WorkItem,
+    ingest: { bundle: Parameters<typeof runCaseAgent>[0]["bundle"]; metadataSet: string },
+    rules: RuleContext,
+    promptPatch?: { prepend?: string; append?: string },
+  ): Promise<void> {
+    const itemId = item.id;
+    this.#items.setStatus(itemId, "running");
+    this.#broadcaster(itemId, { type: "run_running", item_id: itemId, run_id: runId });
+
+    const pendingAsk = new Map<string, PendingQuestion>();
+    const assistantTexts: string[] = [];
+    const onEvent = (event: AgentEvent): void => {
+      if (
+        event.type === "message_end" &&
+        (event.message as { role?: string }).role === "assistant"
+      ) {
+        const text = (event.message as { content?: Array<{ type: string; text?: string }> }).content
+          ?.filter((c) => c.type === "text")
+          .map((c) => c.text ?? "")
+          .join("\n")
+          .trim();
+        if (text) assistantTexts.push(text);
+      }
+      this.#broadcaster(itemId, {
+        type: "agent_event",
+        item_id: itemId,
+        run_id: runId,
+        payload: event as unknown as Record<string, unknown>,
+      });
+    };
+
+    let result: AgentRunResult;
+    try {
+      result = await runCaseAgent({
+        workItemId: itemId,
+        bundle: ingest.bundle,
+        metadataSet: ingest.metadataSet,
+        rules,
+        model: this.#executor.model() as never,
+        streamFn: this.#executor.streamFn(),
+        thinkingLevel: this.#executor.thinkingLevel(),
+        systemPromptPatch: promptPatch,
+        callbacks: {
+          askUser: (question, options) => {
+            const messageId = this.#items.addMessage(
+              itemId,
+              runId,
+              "assistant",
+              JSON.stringify({ question, options }),
+              "question",
+            );
+            this.#items.setStatus(itemId, "awaiting_user");
+            this.#broadcaster(itemId, {
+              type: "question",
+              item_id: itemId,
+              run_id: runId,
+              payload: { message_id: messageId, question, options },
+            });
+            return new Promise<string>((resolve) => {
+              this.#pendingQuestions.set(runId, { resolve, messageId });
+              pendingAsk.set(runId, { resolve, messageId });
+            });
+          },
+          onSubmission: (iff, ruleResult, accepted) => {
+            const submissionId = `sub_${uuid()}`;
+            this.#db.sqlite
+              .prepare(
+                `INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              )
+              .run(
+                submissionId,
+                itemId,
+                runId,
+                JSON.stringify(iff),
+                JSON.stringify(ruleResult),
+                accepted ? 1 : 0,
+                accepted ? "accepted" : "rejected",
+                now(),
+              );
+            if (accepted) {
+              this.#db.sqlite
+                .prepare("UPDATE iff_submissions SET status = 'accepted' WHERE id = ?")
+                .run(submissionId);
+              this.#items.setStatus(itemId, "awaiting_signoff");
+            }
+            this.#broadcaster(itemId, {
+              type: "submission",
+              item_id: itemId,
+              run_id: runId,
+              payload: {
+                id: submissionId,
+                accepted,
+                violations: ruleResult.violations,
+                warnings: ruleResult.warnings,
+              },
+            });
+          },
+        },
+        onEvent,
+      });
+    } finally {
+      for (const [, p] of pendingAsk) p.resolve("(run ended while awaiting reply)");
+      pendingAsk.clear();
+    }
+
+    // Persist the run outcome, tool-call records and assistant narration.
+    this.#db.sqlite
+      .prepare(
+        "UPDATE agent_runs SET status = ?, finished_at = ?, usage_json = ?, turns = ?, ended_reason = ? WHERE id = ?",
+      )
+      .run(
+        result.status === "accepted" ? "accepted" : result.status,
+        now(),
+        JSON.stringify(result.usage),
+        result.turns,
+        result.endedReason ?? null,
+        runId,
+      );
+    this.recordToolCalls(runId, result.toolCalls);
+    for (const text of assistantTexts) {
+      this.#items.addMessage(itemId, runId, "assistant", text, "text");
+    }
+
+    if (
+      result.status !== "accepted" &&
+      !["awaiting_user", "awaiting_signoff"].includes(this.#items.getItem(itemId)?.status ?? "")
+    ) {
+      this.#items.setStatus(itemId, result.status === "failed" ? "failed" : "awaiting_user");
+    }
+    this.#broadcaster(itemId, {
+      type: "run_finished",
+      item_id: itemId,
+      run_id: runId,
+      payload: { status: result.status, usage: result.usage },
+    });
+  }
+
+  runById(
+    runId: string,
+  ):
+    | {
+        id: string;
+        work_item_id: string;
+        status: string;
+        usage_json: string;
+        turns: number;
+        ended_reason: string | null;
+      }
+    | undefined {
+    return this.#db.sqlite
+      .prepare(
+        "SELECT id, work_item_id, status, usage_json, turns, ended_reason FROM agent_runs WHERE id = ?",
+      )
+      .get(runId) as never;
+  }
+
+  toolCallsFor(
+    runId: string,
+  ): Array<{ tool: string; args_digest: string; duration_ms: number | null; is_error: number }> {
+    return this.#db.sqlite
+      .prepare(
+        "SELECT tool, args_digest, duration_ms, is_error FROM tool_calls WHERE run_id = ? ORDER BY seq",
+      )
+      .all(runId) as never;
+  }
+
+  /** Persist tool-call records from a finished result (called by the queue runner). */
+  recordToolCalls(runId: string, toolCalls: AgentRunResult["toolCalls"]): void {
+    for (const call of toolCalls) {
+      this.#db.sqlite
+        .prepare(
+          "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          runId,
+          call.seq,
+          call.tool,
+          call.argsDigest,
+          call.argsLength,
+          call.durationMs ?? null,
+          call.isError ? 1 : 0,
+        );
+    }
+  }
+}
+
+export type { AgentMessage };

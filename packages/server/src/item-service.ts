@@ -1,0 +1,252 @@
+import { randomUUID } from "node:crypto";
+import { buildMetadataSet, ingestFiles, type SourceFile, type StBundle } from "@cch/ingest";
+import type { Db } from "./db.ts";
+import type { FileStore } from "./storage.ts";
+
+export type ItemStatus =
+  | "new"
+  | "preparsed"
+  | "queued"
+  | "running"
+  | "awaiting_user"
+  | "awaiting_signoff"
+  | "ready_for_export"
+  | "exported"
+  | "failed"
+  | "cancelled";
+
+export interface WorkItem {
+  id: string;
+  title: string;
+  status: ItemStatus;
+  assigned_user_id: string | null;
+  source: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  purged_at: string | null;
+  metadata: string;
+  attachment_types: string[];
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function uuid(): string {
+  return randomUUID().replaceAll("-", "");
+}
+
+/** Intake, ingest, assignment rules, audit. */
+export class ItemService {
+  readonly #db: Db;
+  readonly #store: FileStore;
+
+  constructor(db: Db, store: FileStore) {
+    this.#db = db;
+    this.#store = store;
+  }
+
+  #touch(itemId: string, fields: Record<string, string | null>): void {
+    const sets = Object.keys(fields)
+      .map((k) => `${k} = ?`)
+      .join(", ");
+    this.#db.sqlite
+      .prepare(`UPDATE work_items SET ${sets}, updated_at = ? WHERE id = ?`)
+      .run(...Object.values(fields), now(), itemId);
+  }
+
+  audit(actorId: string, action: string, target: string, detail = ""): void {
+    this.#db.sqlite
+      .prepare(
+        "INSERT INTO audit_log (actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(actorId, action, target, detail, now());
+  }
+
+  /** Intake: store source files, run the deterministic ingest, persist the bundle. */
+  async createItem(input: {
+    title: string;
+    sources: SourceFile[];
+    createdBy: string;
+    source: "upload" | "api";
+    autoAssignUserId?: string | null;
+    clientHint?: string | null;
+  }): Promise<WorkItem> {
+    const itemId = `item_${uuid()}`;
+    this.#db.sqlite
+      .prepare(
+        `INSERT INTO work_items (id, title, status, assigned_user_id, source, created_by, created_at, updated_at, metadata, attachment_types)
+         VALUES (?, ?, 'new', ?, ?, ?, ?, ?, '{}', '[]')`,
+      )
+      .run(
+        itemId,
+        input.title,
+        input.autoAssignUserId ?? null,
+        input.source,
+        input.createdBy,
+        now(),
+        now(),
+      );
+
+    for (const source of input.sources) {
+      const sha = (await import("node:crypto"))
+        .createHash("sha256")
+        .update(source.data)
+        .digest("hex");
+      this.#store.addFile({
+        itemId,
+        filename: source.filename,
+        mime: "application/octet-stream",
+        sha256: sha,
+        data: source.data,
+        kind: "source",
+      });
+    }
+
+    const bundle: StBundle = await ingestFiles(input.sources);
+    for (const doc of bundle.docs) {
+      this.#store.addFile({
+        itemId,
+        filename: doc.filename,
+        mime: `application/x-${doc.type}`,
+        sha256: doc.sha256,
+        data: doc.raw,
+        kind: "extracted",
+        docId: doc.docId,
+      });
+    }
+
+    const metadataSet = buildMetadataSet(bundle);
+    const attachmentTypes = [...new Set(bundle.manifest.map((m) => m.type))];
+    this.#db.sqlite
+      .prepare(
+        "UPDATE work_items SET metadata = ?, attachment_types = ?, status = 'preparsed', updated_at = ? WHERE id = ?",
+      )
+      .run(
+        JSON.stringify({ bundle, metadataSet, report: bundle.report } satisfies {
+          bundle: StBundle;
+          metadataSet: string;
+          report: StBundle["report"];
+        }),
+        JSON.stringify(attachmentTypes),
+        now(),
+        itemId,
+      );
+
+    this.audit(
+      input.createdBy,
+      "item.create",
+      itemId,
+      `source=${input.source} docs=${bundle.docs.length}`,
+    );
+    return this.getItem(itemId)!;
+  }
+
+  getItem(itemId: string): WorkItem | undefined {
+    const row = this.#db.sqlite.prepare("SELECT * FROM work_items WHERE id = ?").get(itemId) as
+      | (Omit<WorkItem, "attachment_types"> & { attachment_types: string })
+      | undefined;
+    if (!row) return undefined;
+    return { ...row, attachment_types: JSON.parse(row.attachment_types ?? "[]") as string[] };
+  }
+
+  ingestData(itemId: string): { bundle: StBundle; metadataSet: string } | undefined {
+    const row = this.#db.sqlite
+      .prepare("SELECT metadata FROM work_items WHERE id = ?")
+      .get(itemId) as { metadata: string } | undefined;
+    if (!row) return undefined;
+    const parsed = JSON.parse(row.metadata) as { bundle?: StBundle; metadataSet?: string };
+    if (!parsed.bundle) return undefined;
+    return { bundle: parsed.bundle, metadataSet: parsed.metadataSet ?? "" };
+  }
+
+  setStatus(itemId: string, status: ItemStatus): void {
+    const completed =
+      status === "exported" || status === "failed" || status === "cancelled" ? now() : null;
+    this.#db.sqlite
+      .prepare(
+        "UPDATE work_items SET status = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ?",
+      )
+      .run(status, now(), completed, itemId);
+  }
+
+  listItems(filter: { status?: string; assignee?: string } = {}): WorkItem[] {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (filter.status) {
+      clauses.push("status = ?");
+      params.push(filter.status);
+    }
+    if (filter.assignee) {
+      clauses.push("assigned_user_id = ?");
+      params.push(filter.assignee);
+    }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = this.#db.sqlite
+      .prepare(`SELECT * FROM work_items ${where} ORDER BY created_at DESC LIMIT 500`)
+      .all(...params) as Array<Omit<WorkItem, "attachment_types"> & { attachment_types: string }>;
+    return rows.map((row) => ({
+      ...row,
+      attachment_types: JSON.parse(row.attachment_types ?? "[]") as string[],
+    }));
+  }
+
+  assign(itemId: string, actorId: string, userId: string | null): void {
+    this.#db.sqlite
+      .prepare("UPDATE work_items SET assigned_user_id = ?, updated_at = ? WHERE id = ?")
+      .run(userId, now(), itemId);
+    this.audit(actorId, userId === null ? "item.unassign" : "item.assign", itemId, userId ?? "");
+  }
+
+  /** Deletion is restricted to unassigned items and requires confirmation. */
+  deleteItem(itemId: string, actorId: string, confirm: boolean): { ok: boolean; reason?: string } {
+    const item = this.getItem(itemId);
+    if (!item) return { ok: false, reason: "not found" };
+    if (item.assigned_user_id !== null)
+      return { ok: false, reason: "item is assigned; unassign first" };
+    if (!confirm) return { ok: false, reason: "confirmation required" };
+    this.#store.purgeItem(itemId);
+    this.#db.sqlite.prepare("DELETE FROM files WHERE work_item_id = ?").run(itemId);
+    this.#db.sqlite.prepare("DELETE FROM messages WHERE work_item_id = ?").run(itemId);
+    this.#db.sqlite.prepare("DELETE FROM iff_submissions WHERE work_item_id = ?").run(itemId);
+    this.#db.sqlite.prepare("DELETE FROM agent_runs WHERE work_item_id = ?").run(itemId);
+    this.#db.sqlite.prepare("DELETE FROM work_items WHERE id = ?").run(itemId);
+    this.audit(actorId, "item.delete", itemId, item.title);
+    return { ok: true };
+  }
+
+  addMessage(
+    itemId: string,
+    runId: string | null,
+    role: string,
+    content: string,
+    kind = "text",
+  ): string {
+    const messageId = `msg_${uuid()}`;
+    this.#db.sqlite
+      .prepare(
+        "INSERT INTO messages (id, work_item_id, run_id, role, kind, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(messageId, itemId, runId, role, kind, content, now());
+    return messageId;
+  }
+
+  messagesFor(
+    itemId: string,
+  ): Array<{
+    id: string;
+    role: string;
+    kind: string;
+    content: string;
+    created_at: string;
+    run_id: string | null;
+  }> {
+    return this.#db.sqlite
+      .prepare(
+        "SELECT id, role, kind, content, created_at, run_id FROM messages WHERE work_item_id = ? ORDER BY created_at, rowid",
+      )
+      .all(itemId) as never;
+  }
+}

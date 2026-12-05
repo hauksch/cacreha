@@ -1,0 +1,44 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+
+export interface ServerConfig {
+  port: number;
+  host: string;
+  /** Root directory for the SQLite database and the file store. */
+  dataDir: string;
+  /** Days a finished item is kept before its PII is purged. */
+  retentionDays: number;
+  /** Batch queue concurrency. */
+  queueConcurrency: number;
+  /** LLM: provider id per pi-ai (e.g. "anthropic") + model id. */
+  llmProvider: string;
+  llmModelId: string;
+  thinkingLevel: string;
+  /** Dev convenience: create a default admin if the users table is empty. */
+  adminPassword: string | undefined;
+  webDistDir: string | undefined;
+}
+
+function num(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  const dataDir = env.CCH_DATA_DIR ?? path.join(process.cwd(), "data");
+  mkdirSync(dataDir, { recursive: true });
+  return {
+    port: num("CCH_PORT", 8420),
+    host: env.CCH_HOST ?? "127.0.0.1",
+    dataDir,
+    retentionDays: num("CCH_RETENTION_DAYS", 14),
+    queueConcurrency: Math.max(1, num("CCH_QUEUE_CONCURRENCY", 1)),
+    llmProvider: env.CCH_PROVIDER ?? "anthropic",
+    llmModelId: env.CCH_MODEL ?? "",
+    thinkingLevel: env.CCH_THINKING ?? "medium",
+    adminPassword: env.CCH_ADMIN_PASSWORD,
+    webDistDir: env.CCH_WEB_DIST,
+  };
+}
