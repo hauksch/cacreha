@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { createReadStream, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fastifyCookie } from "@fastify/cookie";
 import fastifyMultipart from "@fastify/multipart";
@@ -63,11 +63,26 @@ export async function buildApp(
   registerExportRoutes(app, ctx);
   registerWsRoute(app, ctx);
 
-  // ---- static web -----------------------------------------------------------
+  // ---- static web + SPA fallback ---------------------------------------------
   if (config.webDistDir) {
     const root = path.resolve(config.webDistDir);
     mkdirSync(root, { recursive: true });
     await app.register(fastifyStatic, { root, prefix: "/" });
+
+    // Client-side routes (/login, ?item=…) have no server-side file. Unknown
+    // non-API GETs serve the SPA entry point; API paths keep their JSON 404.
+    const indexHtml = path.join(root, "index.html");
+    app.setNotFoundHandler((request, reply) => {
+      if (
+        request.method === "GET" &&
+        !request.url.startsWith("/api/") &&
+        !request.url.startsWith("/ws")
+      ) {
+        reply.type("text/html").send(createReadStream(indexHtml));
+        return;
+      }
+      reply.code(404).send({ error: "not found" });
+    });
   }
 
   return app;
