@@ -54,7 +54,12 @@
                         "type": "string"
                       }
                     },
-                    "required": ["first_name", "name1", "name2", "name3"]
+                    "required": [
+                      "first_name",
+                      "name1",
+                      "name2",
+                      "name3"
+                    ]
                   },
                   "persontype": {
                     "anyOf": [
@@ -103,10 +108,20 @@
                         "type": "string"
                       }
                     },
-                    "required": ["street", "zip", "city", "country"]
+                    "required": [
+                      "street",
+                      "zip",
+                      "city",
+                      "country"
+                    ]
                   }
                 },
-                "required": ["name", "persontype", "legalform", "address"]
+                "required": [
+                  "name",
+                  "persontype",
+                  "legalform",
+                  "address"
+                ]
               },
               {
                 "type": "null"
@@ -134,7 +149,12 @@
                       "type": "string"
                     }
                   },
-                  "required": ["first_name", "name1", "name2", "name3"]
+                  "required": [
+                    "first_name",
+                    "name1",
+                    "name2",
+                    "name3"
+                  ]
                 },
                 "persontype": {
                   "anyOf": [
@@ -183,10 +203,20 @@
                       "type": "string"
                     }
                   },
-                  "required": ["street", "zip", "city", "country"]
+                  "required": [
+                    "street",
+                    "zip",
+                    "city",
+                    "country"
+                  ]
                 }
               },
-              "required": ["name", "persontype", "legalform", "address"]
+              "required": [
+                "name",
+                "persontype",
+                "legalform",
+                "address"
+              ]
             }
           },
           "events": {
@@ -219,7 +249,9 @@
                           "const": "client_setting"
                         }
                       },
-                      "required": ["definition"]
+                      "required": [
+                        "definition"
+                      ]
                     },
                     {
                       "type": "object",
@@ -239,7 +271,12 @@
                           "type": "number"
                         }
                       },
-                      "required": ["definition", "rate_pct", "start_date", "actual_amount"]
+                      "required": [
+                        "definition",
+                        "rate_pct",
+                        "start_date",
+                        "actual_amount"
+                      ]
                     },
                     {
                       "type": "object",
@@ -259,18 +296,37 @@
                           "type": "number"
                         }
                       },
-                      "required": ["definition", "factor_pct", "start_date", "actual_amount"]
+                      "required": [
+                        "definition",
+                        "factor_pct",
+                        "start_date",
+                        "actual_amount"
+                      ]
                     }
                   ]
                 }
               },
-              "required": ["code", "amount", "date"]
+              "required": [
+                "code",
+                "amount",
+                "date"
+              ]
             }
           }
         },
-        "required": ["clientno", "existing_case_number", "debtor", "subdebtors", "events"]
+        "required": [
+          "clientno",
+          "existing_case_number",
+          "debtor",
+          "subdebtors",
+          "events"
+        ]
       }
     }
   },
-  "required": ["iff_version", "work_item_id", "cases"]
+  "required": [
+    "iff_version",
+    "work_item_id",
+    "cases"
+  ]
 }

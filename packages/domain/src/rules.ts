@@ -110,7 +110,7 @@ export function checkIff(input: unknown, ctx: RuleContext = defaultRuleContext()
 
     if (!isExistingCase) {
       if (c.debtor !== null) {
-        checkDebtor(c, caseIndex, casePath, "debtor", c.debtor, ctx, add, "error");
+        checkDebtor(caseIndex, casePath, "debtor", c.debtor, ctx, add, "error");
         if (c.debtor.persontype === 0 && c.subdebtors.length === 0) {
           add(
             "error",
@@ -131,7 +131,7 @@ export function checkIff(input: unknown, ctx: RuleContext = defaultRuleContext()
         }
       }
       c.subdebtors.forEach((sub, subIndex) => {
-        checkDebtor(c, caseIndex, casePath, `subdebtors[${subIndex}]`, sub, ctx, add, "warning");
+        checkDebtor(caseIndex, casePath, `subdebtors[${subIndex}]`, sub, ctx, add, "warning");
         if (sub.persontype === 0) {
           add(
             "error",
@@ -331,7 +331,6 @@ function checkDate(
 }
 
 function checkDebtor(
-  c: Case,
   caseIndex: number,
   casePath: string,
   fieldPath: string,
