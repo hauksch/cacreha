@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  type ManifestEntry,
   type Message,
   openItemSocket,
   type RuleFinding,
@@ -8,6 +9,7 @@ import {
   type WorkItem,
 } from "../api.ts";
 import { useAuth } from "../auth.tsx";
+import { FileViewer } from "../components/FileViewer.tsx";
 import { IffReview } from "../components/IffReview.tsx";
 
 interface DocumentInfo {
@@ -32,8 +34,10 @@ export function ItemDetail({
 }) {
   const { user } = useAuth();
   const [item, setItem] = useState<
-    (WorkItem & { metadata_set: string; documents: DocumentInfo[] }) | null
+    | (WorkItem & { metadata_set: string; manifest: ManifestEntry[]; documents: DocumentInfo[] })
+    | null
   >(null);
+  const [viewerDocId, setViewerDocId] = useState<string | undefined>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
@@ -65,6 +69,7 @@ export function ItemDetail({
     setEvents([]);
     setDraft("");
     setReplyTo(undefined);
+    setViewerDocId(undefined);
     refresh();
     const close = openItemSocket(itemId, (envelope) => {
       const type = String(envelope.type);

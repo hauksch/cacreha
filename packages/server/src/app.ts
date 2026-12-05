@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { buildGrid, extractHtmlBody } from "@cch/ingest";
 import { fastifyCookie } from "@fastify/cookie";
 import fastifyMultipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
@@ -13,6 +14,7 @@ import type { ExportService } from "./export-service.ts";
 import type { ItemService, WorkItem } from "./item-service.ts";
 import type { QueueService } from "./queue.ts";
 import type { RunService } from "./run-service.ts";
+import type { FileStore } from "./storage.ts";
 import type { WsHub } from "./ws.ts";
 
 export interface AppServices {
@@ -24,8 +26,47 @@ export interface AppServices {
   export: ExportService;
   ws: WsHub;
   configService: ConfigService;
+  store: FileStore;
   /** Present only in demo mode; enables the demo-info route and banner. */
   demoInfo?: { accounts: Array<{ name: string; role: string; password: string }> };
+}
+
+function canSeeItem(item: WorkItem, user: User): boolean {
+  return !(
+    user.role === "clerk" &&
+    item.assigned_user_id !== null &&
+    item.assigned_user_id !== user.id
+  );
+}
+
+function mimeFor(type: string, data: Buffer): { mime: string; inline: boolean } {
+  switch (type) {
+    case "pdf":
+      return { mime: "application/pdf", inline: true };
+    case "image":
+      return { mime: data[0] === 0x89 ? "image/png" : "image/jpeg", inline: true };
+    case "csv":
+      return { mime: "text/csv; charset=utf-8", inline: true };
+    case "xml":
+      return { mime: "text/xml; charset=utf-8", inline: true };
+    case "json":
+      return { mime: "application/json", inline: true };
+    case "txt":
+      return { mime: "text/plain; charset=utf-8", inline: true };
+    case "eml":
+      return { mime: "message/rfc822", inline: false };
+    case "msg":
+      return { mime: "application/vnd.ms-outlook", inline: false };
+    case "xlsx":
+      return {
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        inline: false,
+      };
+    case "zip":
+      return { mime: "application/zip", inline: false };
+    default:
+      return { mime: "application/octet-stream", inline: false };
+  }
 }
 
 interface AuthedRequest extends FastifyRequest {
@@ -330,6 +371,112 @@ export async function buildApp(
           "SELECT id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at, rowid",
         )
         .all((request.params as { id: string }).id);
+    },
+  );
+
+  // ---- file review (browser-builtin viewers where possible) ---------------
+  const docType = (itemId: string, docId: string): string | undefined => {
+    const ingest = services.items.ingestData(itemId);
+    return ingest?.bundle.manifest.find((m) => m.docId === docId)?.type;
+  };
+
+  app.get(
+    "/api/v1/items/:id/files/:docId/content",
+    { preHandler: requireUser("clerk") },
+    async (request: AuthedRequest, reply) => {
+      const { id, docId } = request.params as { id: string; docId: string };
+      const item = services.items.getItem(id);
+      if (!item) return reply.code(404).send({ error: "not found" });
+      if (!canSeeItem(item, request.user!))
+        return reply.code(403).send({ error: "item is assigned to someone else" });
+      const row = services.db.sqlite
+        .prepare("SELECT filename, storage_key FROM files WHERE work_item_id = ? AND doc_id = ?")
+        .get(id, docId) as { filename: string; storage_key: string | null } | undefined;
+      if (!row?.storage_key)
+        return reply.code(404).send({ error: "no stored content for this document" });
+      const data = services.store.read(row.storage_key);
+      const { mime, inline } = mimeFor(docType(id, docId) ?? "unknown", data);
+      reply.header("Content-Type", mime);
+      reply.header(
+        "Content-Disposition",
+        `${inline ? "inline" : "attachment"}; filename="${row.filename.replace(/["\\]/g, "_")}"`,
+      );
+      return reply.send(data);
+    },
+  );
+
+  app.get(
+    "/api/v1/items/:id/files/:docId/mail-html",
+    { preHandler: requireUser("clerk") },
+    async (request: AuthedRequest, reply) => {
+      const { id, docId } = request.params as { id: string; docId: string };
+      const item = services.items.getItem(id);
+      if (!item) return reply.code(404).send({ error: "not found" });
+      if (!canSeeItem(item, request.user!))
+        return reply.code(403).send({ error: "item is assigned to someone else" });
+      if (docType(id, docId) !== "eml")
+        return reply.code(400).send({ error: "not a mail document" });
+      const row = services.db.sqlite
+        .prepare("SELECT storage_key FROM files WHERE work_item_id = ? AND doc_id = ?")
+        .get(id, docId) as { storage_key: string | null } | undefined;
+      if (!row?.storage_key) return reply.code(404).send({ error: "no stored content" });
+      const html = await extractHtmlBody(services.store.read(row.storage_key));
+      if (!html) return reply.code(404).send({ error: "mail has no HTML alternative" });
+      // Consumed only inside <iframe sandbox> (no scripts, no same-origin).
+      reply.header("Content-Type", "text/html; charset=utf-8");
+      reply.header(
+        "Content-Security-Policy",
+        "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'",
+      );
+      return reply.send(html);
+    },
+  );
+
+  app.get(
+    "/api/v1/items/:id/files/:docId/grid",
+    { preHandler: requireUser("clerk") },
+    async (request: AuthedRequest, reply) => {
+      const { id, docId } = request.params as { id: string; docId: string };
+      const query = request.query as { sheet?: string; start?: string; max?: string };
+      const item = services.items.getItem(id);
+      if (!item) return reply.code(404).send({ error: "not found" });
+      if (!canSeeItem(item, request.user!))
+        return reply.code(403).send({ error: "item is assigned to someone else" });
+      const type = docType(id, docId);
+      if (type !== "csv" && type !== "xlsx")
+        return reply.code(400).send({ error: "not a tabular document" });
+      const row = services.db.sqlite
+        .prepare("SELECT storage_key FROM files WHERE work_item_id = ? AND doc_id = ?")
+        .get(id, docId) as { storage_key: string | null } | undefined;
+      if (!row?.storage_key) return reply.code(404).send({ error: "no stored content" });
+      const grid = await buildGrid(services.store.read(row.storage_key), {
+        kind: type,
+        sheet: query.sheet,
+        start: query.start ? Number(query.start) : undefined,
+        max: query.max ? Number(query.max) : undefined,
+      });
+      return grid;
+    },
+  );
+
+  app.get(
+    "/api/v1/items/:id/docs/:docId",
+    { preHandler: requireUser("clerk") },
+    async (request: AuthedRequest, reply) => {
+      const { id, docId } = request.params as { id: string; docId: string };
+      const item = services.items.getItem(id);
+      if (!item) return reply.code(404).send({ error: "not found" });
+      if (!canSeeItem(item, request.user!))
+        return reply.code(403).send({ error: "item is assigned to someone else" });
+      const doc = services.items.ingestData(id)?.bundle.docs.find((d) => d.docId === docId);
+      if (!doc) return reply.code(404).send({ error: "document not found" });
+      return {
+        docId: doc.docId,
+        filename: doc.filename,
+        type: doc.type,
+        notes: doc.notes,
+        sections: doc.sections,
+      };
     },
   );
 

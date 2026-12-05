@@ -41,6 +41,31 @@ export interface RuleFinding {
   message: string;
 }
 
+export interface ManifestEntry {
+  docId: string;
+  filename: string;
+  type: string;
+  status: string;
+  detail?: string;
+  children?: string[];
+}
+
+export interface GridData {
+  columns: string[];
+  rows: string[][];
+  totalRows: number;
+  sheet?: string;
+  sheetNames?: string[];
+}
+
+export interface DocSections {
+  docId: string;
+  filename: string;
+  type: string;
+  notes: string[];
+  sections: Array<{ name: string; content: string }>;
+}
+
 export interface IffCase {
   clientno: string;
   existing_case_number: string | null;
@@ -103,7 +128,7 @@ export const api = {
     request<
       WorkItem & {
         metadata_set: string;
-        manifest: Array<Record<string, unknown>>;
+        manifest: ManifestEntry[];
         documents: Array<{
           docId: string;
           filename: string;
@@ -113,6 +138,30 @@ export const api = {
         }>;
       }
     >("GET", `/api/v1/items/${id}`),
+  /** Raw file bytes for the builtin viewers (<iframe>/<img>) — same-origin cookies apply. */
+  fileContentUrl: (itemId: string, docId: string) =>
+    `/api/v1/items/${itemId}/files/${docId}/content`,
+  fetchGrid: (
+    itemId: string,
+    docId: string,
+    opts: { sheet?: string; start?: number; max?: number } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.sheet) params.set("sheet", opts.sheet);
+    if (opts.start !== undefined) params.set("start", String(opts.start));
+    if (opts.max !== undefined) params.set("max", String(opts.max));
+    return request<GridData>("GET", `/api/v1/items/${itemId}/files/${docId}/grid?${params}`);
+  },
+  fetchDocSections: (itemId: string, docId: string) =>
+    request<DocSections>("GET", `/api/v1/items/${itemId}/docs/${docId}`),
+  /** null when the mail has no HTML alternative. */
+  fetchMailHtml: async (itemId: string, docId: string): Promise<string | null> => {
+    const response = await fetch(`/api/v1/items/${itemId}/files/${docId}/mail-html`, {
+      credentials: "same-origin",
+    });
+    if (!response.ok) return null;
+    return response.text();
+  },
   messages: (id: string) => request<Message[]>("GET", `/api/v1/items/${id}/messages`),
   sendMessage: (id: string, content: string, messageId?: string) =>
     request<{ id?: string }>("POST", `/api/v1/items/${id}/messages`, {

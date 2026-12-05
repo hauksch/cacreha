@@ -54,3 +54,9 @@ export async function extractEml(
 
   return { sections, notes, children };
 }
+
+/** The HTML alternative of a mail body, for the sandboxed preview iframe. */
+export async function extractHtmlBody(data: Buffer): Promise<string | null> {
+  const parsed = await simpleParser(data, { skipImageLinks: true });
+  return typeof parsed.html === "string" ? parsed.html : null;
+}

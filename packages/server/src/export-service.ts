@@ -43,6 +43,7 @@ export class ExportService {
   /** Sends a ZIP with one folder per item; replies 404 when nothing is ready. */
   async sendZip(reply: FastifyReply, itemIds: string[], actorId: string): Promise<void> {
     const entries: Array<{ itemId: string; title: string; xmlName: string; xml: string }> = [];
+    const exportedItemIds: string[] = [];
     for (const itemId of itemIds) {
       const submission = this.latestSignedOff(itemId);
       if (!submission) continue;
@@ -57,11 +58,23 @@ export class ExportService {
       for (const file of files) {
         entries.push({ itemId, title: item.title, xmlName: file.name, xml: file.content });
       }
+      exportedItemIds.push(itemId);
     }
     if (entries.length === 0) {
       reply.code(404).send({ error: "no signed-off items ready for export" });
       return;
     }
+
+    // A successful export completes the items: „exportbereit“ → „exportiert“.
+    for (const itemId of exportedItemIds) {
+      this.#items.setStatus(itemId, "exported");
+    }
+    this.#items.audit(
+      actorId,
+      "item.exported",
+      exportedItemIds.join(","),
+      `${entries.length} files`,
+    );
 
     const archive = archiver("zip", { zlib: { level: 9 } });
     reply.header("Content-Type", "application/zip");

@@ -102,6 +102,7 @@ async function main(): Promise<void> {
     export: exporter,
     ws,
     configService,
+    store,
     demoInfo: {
       accounts: DEMO_ACCOUNTS.map(({ name, role, password }) => ({ name, role, password })),
     },

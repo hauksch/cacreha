@@ -50,6 +50,7 @@ export async function main(): Promise<void> {
     export: exporter,
     ws,
     configService,
+    store,
   };
   const app = await buildApp(services, config);
 

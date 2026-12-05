@@ -85,7 +85,7 @@ beforeEach(async () => {
   const runs = new RunService(db, items, configService, () => {}, executor);
   const queue = new QueueService(db, items, runs);
   const exporter = new ExportService(db, items);
-  services = { db, auth, items, runs, queue, export: exporter, ws, configService };
+  services = { db, auth, items, runs, queue, export: exporter, ws, configService, store };
   const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
   app = await buildApp(services, config);
 
@@ -371,7 +371,9 @@ describe("run → sign-off → export lifecycle", () => {
     expect(exportRes.headers["content-type"]).toContain("zip");
     expect(exportRes.payload.length).toBeGreaterThan(100);
 
-    expect(services.items.getItem(itemId)?.status).toBe("ready_for_export");
+    // Export completes the item: „exportbereit“ → „exportiert“.
+    expect(services.items.getItem(itemId)?.status).toBe("exported");
+    expect(services.items.getItem(itemId)?.completed_at).not.toBeNull();
   });
 
   it("ask_user pauses the run and the answer continues it", async () => {
@@ -420,6 +422,146 @@ describe("run → sign-off → export lifecycle", () => {
     }
     expect(services.items.getItem(itemId)?.status).toBe("awaiting_signoff");
     expect(services.runs.runById(runId)?.status).toBe("accepted");
+  });
+});
+
+describe("file review endpoints", () => {
+  async function createRichItem(cookie: string): Promise<string> {
+    const { makePdf, makeXlsx } = await import("../../ingest/test/fixtures.ts");
+    const pdf = await makePdf(["Rechnung RE-2026-777 Mandant 4711"]);
+    const xlsx = await makeXlsx([
+      {
+        name: "Forderungen",
+        rows: [
+          ["Belegnr", "Betrag"],
+          ["RE-1", "600,00"],
+        ],
+      },
+    ]);
+    const boundary = "viewer-boundary";
+    const eml = [
+      "From: kunde@example.de",
+      "To: inkasso@example.com",
+      "Subject: Rechnung RE-2026-777",
+      "MIME-Version: 1.0",
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      'Content-Type: multipart/alternative; boundary="alt-viewer"',
+      "",
+      "--alt-viewer",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Bitte begleichen Sie die Rechnung.",
+      "--alt-viewer",
+      "Content-Type: text/html; charset=utf-8",
+      "",
+      '<html><body><p>Bitte begleichen Sie die <b>Rechnung RE-2026-777</b>.</p><script>alert("xss")</script></body></html>',
+      "--alt-viewer--",
+      "",
+      `--${boundary}`,
+      'Content-Type: application/pdf; name="rechnung.pdf"',
+      'Content-Disposition: attachment; filename="rechnung.pdf"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      pdf.toString("base64"),
+      "",
+      `--${boundary}`,
+      'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="liste.xlsx"',
+      'Content-Disposition: attachment; filename="liste.xlsx"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      xlsx.toString("base64"),
+      "",
+      `--${boundary}--`,
+    ].join("\r\n");
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/items",
+      headers: authed(cookie),
+      payload: {
+        title: "Review-Test",
+        files: [{ filename: "mail.eml", data_base64: Buffer.from(eml, "utf8").toString("base64") }],
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    return (res.json() as { id: string }).id;
+  }
+
+  it("serves pdf content, mail html, grids and doc sections with visibility rules", async () => {
+    const itemId = await createRichItem(clerkCookie);
+    const detail = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}`,
+      headers: authed(clerkCookie),
+    });
+    const docs = (
+      detail.json() as { manifest: Array<{ docId: string; type: string; children?: string[] }> }
+    ).manifest;
+    const emlDoc = docs.find((d) => d.type === "eml")!;
+    const pdfDoc = docs.find((d) => d.type === "pdf")!;
+    const xlsxDoc = docs.find((d) => d.type === "xlsx")!;
+
+    // pdf content: builtin viewer payload
+    const pdfRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/files/${pdfDoc.docId}/content`,
+      headers: authed(clerkCookie),
+    });
+    expect(pdfRes.statusCode).toBe(200);
+    expect(pdfRes.headers["content-type"]).toBe("application/pdf");
+    expect(pdfRes.payload.startsWith("%PDF")).toBe(true);
+
+    // mail html: sandboxed-iframe payload, scripts must be present in the source
+    // (the sandbox attribute, not server sanitization, is the containment).
+    const htmlRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/files/${emlDoc.docId}/mail-html`,
+      headers: authed(clerkCookie),
+    });
+    expect(htmlRes.statusCode).toBe(200);
+    expect(htmlRes.headers["content-type"]).toContain("text/html");
+    expect(htmlRes.payload).toContain("alert(");
+
+    // grid over the xlsx attachment
+    const gridRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/files/${xlsxDoc.docId}/grid`,
+      headers: authed(clerkCookie),
+    });
+    expect(gridRes.statusCode).toBe(200);
+    const grid = gridRes.json() as { columns: string[]; rows: string[][]; totalRows: number };
+    expect(grid.columns).toContain("Belegnr");
+    expect(grid.rows[0]).toContain("RE-1");
+    expect(grid.totalRows).toBe(1);
+
+    // structured text of the eml
+    const sections = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/docs/${emlDoc.docId}`,
+      headers: authed(clerkCookie),
+    });
+    const sectionNames = (sections.json() as { sections: Array<{ name: string }> }).sections.map(
+      (s) => s.name,
+    );
+    expect(sectionNames).toContain("headers");
+    expect(sectionNames).toContain("body");
+
+    // grid on a non-tabular doc is a 400
+    const badGrid = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/files/${emlDoc.docId}/grid`,
+      headers: authed(clerkCookie),
+    });
+    expect(badGrid.statusCode).toBe(400);
+
+    // another clerk cannot view anna's document content
+    const denied = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/files/${pdfDoc.docId}/content`,
+      headers: authed(clerk2Cookie),
+    });
+    expect(denied.statusCode).toBe(403);
   });
 });
 
