@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
 import {
   api,
   type Message,
@@ -19,8 +18,18 @@ interface DocumentInfo {
   notes: string[];
 }
 
-export function ItemPage() {
-  const { id } = useParams();
+const RUNNABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
+
+/** The embedded chat/review pane for one work item (right side of the worklist). */
+export function ItemDetail({
+  itemId,
+  onClose,
+  onChanged,
+}: {
+  itemId: string;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
   const { user } = useAuth();
   const [item, setItem] = useState<
     (WorkItem & { metadata_set: string; documents: DocumentInfo[] }) | null
@@ -35,50 +44,63 @@ export function ItemPage() {
     item?.assigned_user_id === user?.id || user?.role === "teamleader" || user?.role === "admin";
 
   const refresh = useCallback(() => {
-    if (!id) return;
     api
-      .item(id)
+      .item(itemId)
       .then(setItem)
       .catch(() => {});
     api
-      .messages(id)
+      .messages(itemId)
       .then(setMessages)
       .catch(() => {});
     api
-      .submissions(id)
+      .submissions(itemId)
       .then(setSubmissions)
       .catch(() => {});
-  }, [id]);
+  }, [itemId]);
 
   useEffect(() => {
+    setItem(null);
+    setMessages([]);
+    setSubmissions([]);
+    setEvents([]);
+    setDraft("");
+    setReplyTo(undefined);
     refresh();
-    if (!id) return;
-    const close = openItemSocket(id, (envelope) => {
+    const close = openItemSocket(itemId, (envelope) => {
       const type = String(envelope.type);
       setEvents((prev) => [...prev.slice(-40), describeEvent(envelope)]);
       if (
-        ["run_started", "run_running", "run_finished", "signed_off", "user_message"].includes(type)
-      )
+        [
+          "run_started",
+          "run_running",
+          "run_finished",
+          "signed_off",
+          "user_message",
+          "question",
+          "submission",
+        ].includes(type)
+      ) {
         refresh();
-      if (type === "question" || type === "submission") refresh();
+        onChanged();
+      }
       if (type === "agent_event") {
         const payload = envelope.payload as { type?: string } | undefined;
         if (payload?.type === "message_end") refresh();
       }
     });
     return close;
-  }, [id, refresh]);
+  }, [itemId, refresh, onChanged]);
 
   useEffect(() => {
     chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight });
   }, [messages, events]);
 
   const send = () => {
-    if (!id || !draft.trim()) return;
+    if (!draft.trim()) return;
     const content = draft.trim();
     setDraft("");
     api
-      .sendMessage(id, content, replyTo)
+      .sendMessage(itemId, content, replyTo)
       .then(() => {
         setReplyTo(undefined);
         refresh();
@@ -86,20 +108,17 @@ export function ItemPage() {
       .catch((err: Error) => alert(err.message));
   };
 
-  const startRun = () => {
-    if (!id) return;
-    api.startRun(id).catch((err: Error) => alert(err.message));
-  };
-
-  const signOff = () => {
-    if (!id) return;
+  const startRun = () =>
     api
-      .signOff(id)
+      .startRun(itemId)
+      .then(onChanged)
+      .catch((err: Error) => alert(err.message));
+  const signOff = () =>
+    api
+      .signOff(itemId)
       .then(refresh)
       .catch((err: Error) => alert(err.message));
-  };
 
-  if (!item) return <div className="page">lädt…</div>;
   const latestAccepted = [...submissions]
     .reverse()
     .find((s) => s.accepted === 1 && s.status !== "signed_off");
@@ -110,93 +129,94 @@ export function ItemPage() {
   };
 
   return (
-    <div className="page">
-      <div className="panel right">
-        <Link to="/">← Vorgänge</Link>
-        <strong>{item.title}</strong>
-        <span className={`badge ${item.status}`}>{item.status}</span>
-        <span className="spacer" style={{ flex: 1 }} />
-        {canWork && !["running", "queued"].includes(item.status) && (
-          <button className="primary" onClick={startRun}>
-            Agent starten
+    <div className="detail-pane">
+      <div className="panel">
+        <div className="right">
+          <button className="icon" onClick={onClose} title="Schließen">
+            ✕
           </button>
-        )}
-        {canWork && item.status === "awaiting_signoff" && (
-          <button className="primary" onClick={signOff}>
-            Freigeben (Sign-off)
-          </button>
+          <strong>{item?.title ?? "…"}</strong>
+          {item && <span className={`badge ${item.status}`}>{item.status}</span>}
+          <span className="spacer" style={{ flex: 1 }} />
+          {canWork && item && RUNNABLE.has(item.status) && (
+            <button className="primary" onClick={startRun}>
+              Agent starten
+            </button>
+          )}
+          {canWork && item?.status === "awaiting_signoff" && (
+            <button className="primary" onClick={signOff}>
+              Freigeben
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="chat" ref={chatRef}>
+          {messages.map((m) => (
+            <MessageBubble key={m.id} message={m} onReply={(mid) => setReplyTo(mid)} />
+          ))}
+          {events.slice(-8).map((e, i) => (
+            <div key={`ev-${i}`} className="event">
+              {e}
+            </div>
+          ))}
+        </div>
+        {canWork && (
+          <div className="right" style={{ marginTop: 10 }}>
+            {replyTo && (
+              <span className="kv">
+                Antwort auf Rückfrage <button onClick={() => setReplyTo(undefined)}>x</button>
+              </span>
+            )}
+            <span className="spacer" style={{ flex: 1 }} />
+            <input
+              style={{ flex: 1 }}
+              placeholder="Nachricht an den Agenten…"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && send()}
+            />
+            <button className="primary" onClick={send}>
+              Senden
+            </button>
+          </div>
         )}
       </div>
 
-      <div className="cols">
-        <div>
-          <div className="panel">
-            <div className="chat" ref={chatRef}>
-              {messages.map((m) => (
-                <MessageBubble key={m.id} message={m} onReply={(mid) => setReplyTo(mid)} />
-              ))}
-              {events.slice(-8).map((e, i) => (
-                <div key={`ev-${i}`} className="event">
-                  {e}
-                </div>
-              ))}
-            </div>
-            {canWork && (
-              <div className="right" style={{ marginTop: 10 }}>
-                {replyTo && (
-                  <span className="kv">
-                    Antwort auf Frage ({replyTo.slice(0, 12)}…){" "}
-                    <button onClick={() => setReplyTo(undefined)}>x</button>
-                  </span>
-                )}
-                <span className="spacer" style={{ flex: 1 }} />
-                <input
-                  style={{ flex: 1 }}
-                  placeholder="Nachricht an den Agenten…"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && send()}
-                />
-                <button className="primary" onClick={send}>
-                  Senden
-                </button>
+      {latest && (
+        <div className="panel">
+          <h4>Letzte Einreichung {latest.accepted ? "(angenommen)" : "(abgelehnt)"}</h4>
+          <div className="findings">
+            {findings.violations?.map((f, i) => (
+              <div key={`v${i}`} className="error">
+                [{f.rule_id}] {f.path}: {f.message}
               </div>
-            )}
+            ))}
+            {findings.warnings?.map((w, i) => (
+              <div key={`w${i}`} className="warning">
+                [{w.rule_id}] {w.path}: {w.message}
+              </div>
+            ))}
+            {(!findings.violations || findings.violations.length === 0) &&
+              (!findings.warnings || findings.warnings.length === 0) && (
+                <div className="muted">Keine Auffälligkeiten.</div>
+              )}
           </div>
-
-          {latest && (
-            <div className="panel">
-              <h4>Letzte Einreichung {latest.accepted ? "(angenommen)" : "(abgelehnt)"}</h4>
-              <div className="findings">
-                {findings.violations?.map((f, i) => (
-                  <div key={`v${i}`} className="error">
-                    [{f.rule_id}] {f.path}: {f.message}
-                  </div>
-                ))}
-                {findings.warnings?.map((w, i) => (
-                  <div key={`w${i}`} className="warning">
-                    [{w.rule_id}] {w.path}: {w.message}
-                  </div>
-                ))}
-                {(!findings.violations || findings.violations.length === 0) &&
-                  (!findings.warnings || findings.warnings.length === 0) && (
-                    <div className="muted">Keine Auffälligkeiten.</div>
-                  )}
-              </div>
-              {latestAccepted && <IffReview iffJson={latestAccepted.iff_json} />}
-              {latest.accepted ? (
-                <details>
-                  <summary>IFF-JSON</summary>
-                  <pre className="json">{latest.iff_json}</pre>
-                </details>
-              ) : null}
-            </div>
-          )}
+          {latestAccepted && <IffReview iffJson={latestAccepted.iff_json} />}
+          {latest.accepted ? (
+            <details>
+              <summary>IFF-JSON</summary>
+              <pre className="json">{latest.iff_json}</pre>
+            </details>
+          ) : null}
         </div>
+      )}
 
-        <div>
-          <div className="panel">
-            <h4>Dokumente</h4>
+      {item && (
+        <div className="panel">
+          <details>
+            <summary>Dokumente & Metadaten ({item.documents.length})</summary>
             <ul className="filelist">
               {item.documents.map((doc) => (
                 <li key={doc.docId}>
@@ -208,15 +228,12 @@ export function ItemPage() {
                 </li>
               ))}
             </ul>
-          </div>
-          <div className="panel">
-            <h4>Metadaten (System-Prompt-Zusatz)</h4>
-            <pre className="json" style={{ maxHeight: 320 }}>
+            <pre className="json" style={{ maxHeight: 240 }}>
               {item.metadata_set}
             </pre>
-          </div>
+          </details>
         </div>
-      </div>
+      )}
     </div>
   );
 }

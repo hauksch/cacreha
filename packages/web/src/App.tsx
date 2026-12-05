@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useAuth } from "./auth.tsx";
 import { AdminPage } from "./pages/Admin.tsx";
-import { ItemPage } from "./pages/Item.tsx";
 import { LoginPage } from "./pages/Login.tsx";
 import { WorklistPage } from "./pages/Worklist.tsx";
 
@@ -42,7 +41,6 @@ export function App() {
       <Routes>
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="/" element={<WorklistPage />} />
-        <Route path="/items/:id" element={<ItemPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

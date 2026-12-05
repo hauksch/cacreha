@@ -183,7 +183,10 @@ export async function buildApp(
   // ---- items ----------------------------------------------------------------
   app.get("/api/v1/items", { preHandler: requireUser("clerk") }, async (request: AuthedRequest) => {
     const { status, assignee } = request.query as { status?: string; assignee?: string };
-    return services.items.listItems({ status, assignee }).map(itemJson);
+    const user = request.user!;
+    return services.items
+      .listItems({ status, assignee, viewer: { id: user.id, role: user.role } })
+      .map(itemJson);
   });
 
   app.get(
@@ -192,6 +195,14 @@ export async function buildApp(
     async (request: AuthedRequest, reply) => {
       const item = services.items.getItem((request.params as { id: string }).id);
       if (!item) return reply.code(404).send({ error: "not found" });
+      const viewer = request.user!;
+      if (
+        viewer.role === "clerk" &&
+        item.assigned_user_id !== null &&
+        item.assigned_user_id !== viewer.id
+      ) {
+        return reply.code(403).send({ error: "item is assigned to someone else" });
+      }
       const ingest = services.items.ingestData(item.id);
       return {
         ...itemJson(item),

@@ -223,6 +223,68 @@ describe("intake and assignment", () => {
     void anna;
   });
 
+  it("clerks see only their own and unassigned items; teamleaders see all", async () => {
+    await createEmlItem(clerkCookie); // anna's item
+    const ben = services.auth.listUsers().find((u) => u.name === "ben")!;
+    const keyUser = services.auth.createUser("mailer2", "system");
+    const apiKeyRow = services.db.sqlite
+      .prepare("SELECT api_key FROM users WHERE id = ?")
+      .get(keyUser.id) as { api_key: string };
+    await app.inject({
+      method: "POST",
+      url: "/api/v1/items",
+      headers: { authorization: `Bearer ${apiKeyRow.api_key}` },
+      payload: {
+        files: [
+          {
+            filename: "b.eml",
+            data_base64: Buffer.from("Subject: x\r\nFrom: a@b.c\r\n\r\ny").toString("base64"),
+          },
+        ],
+      },
+    });
+
+    const annaList = await app.inject({
+      method: "GET",
+      url: "/api/v1/items",
+      headers: authed(clerkCookie),
+    });
+    const annaIds = (annaList.json() as Array<{ id: string }>).map((i) => i.id);
+    expect(annaIds).toHaveLength(2); // own + unassigned
+
+    const benList = await app.inject({
+      method: "GET",
+      url: "/api/v1/items",
+      headers: authed(clerk2Cookie),
+    });
+    const benView = benList.json() as Array<{ id: string; assigned_user_id: string | null }>;
+    expect(benView).toHaveLength(1); // only the unassigned one
+    expect(benView[0]?.assigned_user_id).toBeNull();
+
+    const leaList = await app.inject({
+      method: "GET",
+      url: "/api/v1/items",
+      headers: authed(leaderCookie),
+    });
+    expect((leaList.json() as unknown[]).length).toBe(2);
+
+    // Detail of another clerk's item is off limits for a clerk.
+    const annaItem = annaIds.find((id) => !benView.some((v) => v.id === id))!;
+    const denied = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${annaItem}`,
+      headers: authed(clerk2Cookie),
+    });
+    expect(denied.statusCode).toBe(403);
+    const allowed = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${annaItem}`,
+      headers: authed(clerkCookie),
+    });
+    expect(allowed.statusCode).toBe(200);
+    void ben;
+  });
+
   it("deletes only unassigned items and requires confirmation", async () => {
     const itemId = await createEmlItem(clerkCookie);
     const unassigned = await app.inject({

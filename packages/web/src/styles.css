@@ -180,3 +180,63 @@ pre.json {
   overflow-x: auto;
   font-size: 12px;
 }
+
+.split-layout {
+  display: grid;
+  grid-template-columns: minmax(360px, 42%) 1fr;
+  gap: 14px;
+  padding: 14px;
+  max-width: 1500px;
+  margin: 0 auto;
+  align-items: start;
+}
+.list-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.list-panel {
+  padding: 0;
+  overflow-x: auto;
+}
+.list-panel .list th {
+  border-bottom: 1px solid var(--line);
+}
+.bulkbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.detail-host {
+  min-width: 0;
+}
+.detail-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.empty-detail {
+  min-height: 260px;
+  display: grid;
+  place-items: center;
+}
+.item-title {
+  font-weight: 500;
+}
+tr.selected td {
+  background: #e6efff;
+}
+.list-panel tbody tr:hover td {
+  background: #f0f4fb;
+  cursor: pointer;
+}
+button.icon {
+  padding: 2px 8px;
+}
+@media (max-width: 900px) {
+  .split-layout {
+    grid-template-columns: 1fr;
+  }
+}

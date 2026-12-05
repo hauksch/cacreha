@@ -172,7 +172,9 @@ export class ItemService {
       .run(status, now(), completed, itemId);
   }
 
-  listItems(filter: { status?: string; assignee?: string } = {}): WorkItem[] {
+  listItems(
+    filter: { status?: string; assignee?: string; viewer?: { id: string; role: string } } = {},
+  ): WorkItem[] {
     const clauses: string[] = [];
     const params: string[] = [];
     if (filter.status) {
@@ -182,6 +184,12 @@ export class ItemService {
     if (filter.assignee) {
       clauses.push("assigned_user_id = ?");
       params.push(filter.assignee);
+    }
+    // Clerks see only their own items plus unassigned ones; teamleaders and
+    // admins see everything.
+    if (filter.viewer && filter.viewer.role === "clerk") {
+      clauses.push("(assigned_user_id = ? OR assigned_user_id IS NULL)");
+      params.push(filter.viewer.id);
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     const rows = this.#db.sqlite
