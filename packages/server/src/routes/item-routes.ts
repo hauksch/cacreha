@@ -93,6 +93,9 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
+      const item = services.items.getItem(itemId);
+      if (item?.status === "exported")
+        return reply.code(409).send({ error: "Vorgang ist exportiert und abgeschlossen" });
       const { content, message_id } = request.body as { content?: string; message_id?: string };
       if (!content) return reply.code(400).send({ error: "content required" });
       if (message_id) {
@@ -150,6 +153,39 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
       services.items.audit(request.user!.id, "item.signoff", itemId, submission.id);
       services.ws.broadcast(itemId, {
         type: "signed_off",
+        item_id: itemId,
+        payload: { submission_id: submission.id },
+      });
+      return { ok: true };
+    },
+  );
+
+  app.post(
+    "/api/v1/items/:id/revoke-signoff",
+    { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },
+    async (request, reply) => {
+      const itemId = (request.params as { id: string }).id;
+      const item = services.items.getItem(itemId);
+      if (!item) return reply.code(404).send({ error: "not found" });
+      if (item.status !== "ready_for_export")
+        return reply
+          .code(409)
+          .send({ error: "nur freigegebene Vorgänge können widerrufen werden" });
+      const submission = services.db.sqlite
+        .prepare(
+          "SELECT id FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC LIMIT 1",
+        )
+        .get(itemId) as { id: string } | undefined;
+      if (!submission) return reply.code(409).send({ error: "no signed-off submission found" });
+      services.db.sqlite
+        .prepare(
+          "UPDATE iff_submissions SET status = 'accepted', signed_off_at = NULL, signed_off_by = NULL WHERE id = ?",
+        )
+        .run(submission.id);
+      services.items.setStatus(itemId, "awaiting_signoff");
+      services.items.audit(request.user!.id, "item.revoke-signoff", itemId, submission.id);
+      services.ws.broadcast(itemId, {
+        type: "signoff_revoked",
         item_id: itemId,
         payload: { submission_id: submission.id },
       });

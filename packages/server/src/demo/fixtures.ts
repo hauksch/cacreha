@@ -88,10 +88,43 @@ async function schuldnerLetter(): Promise<Buffer> {
   ]);
 }
 
-export const PNG_SCAN: Buffer = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-  "base64",
-);
+/** Renders the demo scan: a real "scanned" letter Tesseract can read. */
+async function renderScanPng(): Promise<Buffer> {
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const canvas = createCanvas(1240, 1754); // A4 at ~150 dpi
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#111111";
+  ctx.font = "30px sans-serif";
+  const lines = [
+    "Anfrage",
+    "",
+    "Erika Musterfrau",
+    "Musterweg 2",
+    "12345 Musterstadt",
+    "",
+    "Belegnummer: RE-2026-089",
+    "Datum: 28.02.2026",
+    "",
+    "Sehr geehrte Damen und Herren,",
+    "hiermit weise ich auf die offene Forderung",
+    "aus dem Dienstleistungsvertrag in Hoehe von",
+    "350,00 EUR hin.",
+  ];
+  let y = 120;
+  for (const line of lines) {
+    ctx.fillText(line, 100, y);
+    y += 44;
+  }
+  return canvas.toBuffer("image/png");
+}
+
+let scanPngCache: Buffer | null = null;
+export async function scanPng(): Promise<Buffer> {
+  if (!scanPngCache) scanPngCache = await renderScanPng();
+  return scanPngCache;
+}
 
 async function sammellisteXlsx(): Promise<Buffer> {
   const ExcelJS = (await import("exceljs")).default;
@@ -145,6 +178,7 @@ export async function demoSources(): Promise<Record<string, DemoSourceSet>> {
   const letter = await schuldnerLetter();
   const list = await sammellisteXlsx();
 
+  const scan = await scanPng();
   return {
     "rechnung-eml": {
       title: "Rechnung RE-2026-041 — Mandant 4711",
@@ -161,7 +195,7 @@ export async function demoSources(): Promise<Record<string, DemoSourceSet>> {
     },
     "scan-anfrage": {
       title: "Eingescannte Anfrage — Mandant 4711",
-      sources: [{ filename: "scan_anfrage.png", data: PNG_SCAN }],
+      sources: [{ filename: "scan_anfrage.png", data: scan }],
     },
     regelverstoß: {
       title: "Zahlungseingang RE-2026-100 — Mandant 4711",

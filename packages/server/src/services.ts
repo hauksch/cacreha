@@ -80,14 +80,14 @@ export function createAppServices(
 
   const broadcaster: Broadcaster =
     opts.broadcaster ?? ((itemId, envelope) => ws.broadcast(itemId, envelope));
-  const ocr: OcrProvider | undefined = opts.demo
-    ? undefined // demo stays scripted: the scan scenario demonstrates ask_user
-    : new ServerOcrProvider({
-        db,
-        dataDir: config.dataDir,
-        langs: config.ocrLangs,
-        concurrency: config.ocrConcurrency,
-      });
+  // OCR is available everywhere — including demo mode, where the scan
+  // scenario exercises the real OCR path.
+  const ocr: OcrProvider = new ServerOcrProvider({
+    db,
+    dataDir: config.dataDir,
+    langs: config.ocrLangs,
+    concurrency: config.ocrConcurrency,
+  });
 
   const runs = new RunService(db, items, configService, broadcaster, opts.runExecutor, {
     ocr,

@@ -9,7 +9,7 @@ import {
   type WorkItem,
 } from "../api.ts";
 import { useAuth } from "../auth.tsx";
-import { FileViewer } from "../components/FileViewer.tsx";
+import { FileViewer, FileViewerBody } from "../components/FileViewer.tsx";
 import { IffReview } from "../components/IffReview.tsx";
 
 interface DocumentInfo {
@@ -32,7 +32,7 @@ interface ToolCallView {
 const RUNNABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
 
 /** The embedded chat/review pane for one work item (right side of the worklist). */
-export function ItemDetail({
+export function ItemWorkspace({
   itemId,
   onClose,
   onChanged,
@@ -47,6 +47,7 @@ export function ItemDetail({
     | null
   >(null);
   const [viewerDocId, setViewerDocId] = useState<string | undefined>();
+  const [reviewTab, setReviewTab] = useState<"fall" | "dokument">("fall");
   const [messages, setMessages] = useState<Message[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
@@ -170,6 +171,12 @@ export function ItemDetail({
       .signOff(itemId)
       .then(refresh)
       .catch((err: Error) => alert(err.message));
+  const revokeSignOff = () =>
+    api
+      .revokeSignOff(itemId)
+      .then(refresh)
+      .catch((err: Error) => alert(err.message));
+  const isExported = item?.status === "exported";
 
   const latestAccepted = [...submissions]
     .reverse()
@@ -181,128 +188,191 @@ export function ItemDetail({
   };
 
   return (
-    <div className="detail-pane">
-      <div className="panel">
-        <div className="right">
-          <button className="icon" onClick={onClose} title="Schließen">
-            ✕
-          </button>
-          <strong>{item?.title ?? "…"}</strong>
-          {item && <span className={`badge ${item.status}`}>{item.status}</span>}
-          <span className="spacer" style={{ flex: 1 }} />
-          {canWork && item && RUNNABLE.has(item.status) && (
-            <button className="primary" onClick={startRun}>
-              Agent starten
+    <>
+      <div className="chat-pane">
+        <div className="panel">
+          <div className="right">
+            <button className="icon" onClick={onClose} title="Schließen">
+              ✕
             </button>
-          )}
-          {canWork && item?.status === "awaiting_signoff" && (
-            <button className="primary" onClick={signOff}>
-              Freigeben
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="panel">
-        <div className="chat" ref={chatRef}>
-          {messages.map((m) => (
-            <MessageBubble key={m.id} message={m} onReply={(mid) => setReplyTo(mid)} />
-          ))}
-          {toolCalls.length > 0 && (
-            <div className="tool-feed">
-              {toolCalls.map((t) => (
-                <div key={t.toolCallId} className={`tool-entry ${t.isError ? "tool-error" : ""}`}>
-                  <span className={`tool-dot ${t.running ? "tool-running" : ""}`} />
-                  <strong>{TOOL_LABELS[t.tool] ?? t.tool}</strong>
-                  {t.argsSummary && <span className="kv"> — {t.argsSummary}</span>}
-                  <span className="kv tool-state">
-                    {t.running
-                      ? "läuft…"
-                      : `${t.isError ? "Fehler" : "ok"}${t.durationMs !== undefined ? `, ${(t.durationMs / 1000).toFixed(1)} s` : ""}`}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          {events.slice(-8).map((e, i) => (
-            <div key={`ev-${i}`} className="event">
-              {e}
-            </div>
-          ))}
-        </div>
-        {canWork && (
-          <div className="right" style={{ marginTop: 10 }}>
-            {replyTo && (
-              <span className="kv">
-                Antwort auf Rückfrage <button onClick={() => setReplyTo(undefined)}>x</button>
-              </span>
-            )}
+            <strong>{item?.title ?? "…"}</strong>
+            {item && <span className={`badge ${item.status}`}>{item.status}</span>}
             <span className="spacer" style={{ flex: 1 }} />
-            <input
-              style={{ flex: 1 }}
-              placeholder="Nachricht an den Agenten…"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && send()}
-            />
-            <button className="primary" onClick={send}>
-              Senden
-            </button>
+            {canWork && item && RUNNABLE.has(item.status) && (
+              <button className="primary" onClick={startRun}>
+                Agent starten
+              </button>
+            )}
+            {canWork && item?.status === "awaiting_signoff" && (
+              <button className="primary" onClick={signOff}>
+                Freigeben
+              </button>
+            )}
+            {canWork && item?.status === "ready_for_export" && (
+              <button className="danger" onClick={revokeSignOff}>
+                Freigabe widerrufen
+              </button>
+            )}
           </div>
-        )}
+        </div>
+
+        <div className="panel">
+          <div className="chat" ref={chatRef}>
+            {messages.map((m) => (
+              <MessageBubble key={m.id} message={m} onReply={(mid) => setReplyTo(mid)} />
+            ))}
+            {toolCalls.length > 0 && (
+              <div className="tool-feed">
+                {toolCalls.map((t) => (
+                  <div key={t.toolCallId} className={`tool-entry ${t.isError ? "tool-error" : ""}`}>
+                    <span className={`tool-dot ${t.running ? "tool-running" : ""}`} />
+                    <strong>{TOOL_LABELS[t.tool] ?? t.tool}</strong>
+                    {t.argsSummary && <span className="kv"> — {t.argsSummary}</span>}
+                    <span className="kv tool-state">
+                      {t.running
+                        ? "läuft…"
+                        : `${t.isError ? "Fehler" : "ok"}${t.durationMs !== undefined ? `, ${(t.durationMs / 1000).toFixed(1)} s` : ""}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {events.slice(-8).map((e, i) => (
+              <div key={`ev-${i}`} className="event">
+                {e}
+              </div>
+            ))}
+          </div>
+          {canWork && !isExported && (
+            <div className="right" style={{ marginTop: 10 }}>
+              {replyTo && (
+                <span className="kv">
+                  Antwort auf Rückfrage <button onClick={() => setReplyTo(undefined)}>x</button>
+                </span>
+              )}
+              <span className="spacer" style={{ flex: 1 }} />
+              <input
+                style={{ flex: 1 }}
+                placeholder="Nachricht an den Agenten…"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && send()}
+              />
+              <button className="primary" onClick={send}>
+                Senden
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
-      {latest && (
+      <div className="review-pane">
         <div className="panel">
-          <h4>Letzte Einreichung {latest.accepted ? "(angenommen)" : "(abgelehnt)"}</h4>
-          <div className="findings">
-            {findings.violations?.map((f, i) => (
-              <div key={`v${i}`} className="error">
-                [{f.rule_id}] {f.path}: {f.message}
-              </div>
-            ))}
-            {findings.warnings?.map((w, i) => (
-              <div key={`w${i}`} className="warning">
-                [{w.rule_id}] {w.path}: {w.message}
-              </div>
-            ))}
-            {(!findings.violations || findings.violations.length === 0) &&
-              (!findings.warnings || findings.warnings.length === 0) && (
-                <div className="muted">Keine Auffälligkeiten.</div>
-              )}
+          <div className="tabbar">
+            <button
+              className={reviewTab === "fall" ? "primary" : ""}
+              onClick={() => setReviewTab("fall")}
+            >
+              Fallübersicht
+            </button>
+            <button
+              className={reviewTab === "dokument" ? "primary" : ""}
+              onClick={() => setReviewTab("dokument")}
+            >
+              Dokument
+            </button>
           </div>
-          {latestAccepted && <IffReview iffJson={latestAccepted.iff_json} />}
-          {latest.accepted ? (
-            <details>
-              <summary>IFF-JSON</summary>
-              <pre className="json">{latest.iff_json}</pre>
-            </details>
-          ) : null}
+          {isExported && (
+            <div className="verdict">
+              <strong>Vorgang ist exportiert und abgeschlossen.</strong>
+            </div>
+          )}
         </div>
-      )}
 
-      {item && (
-        <div className="panel">
-          <details>
-            <summary>Dokumente & Metadaten ({item.documents.length})</summary>
-            <ul className="filelist">
+        {reviewTab === "fall" && (
+          <>
+            {latest && (
+              <div className="panel">
+                <h4>Letzte Einreichung {latest.accepted ? "(angenommen)" : "(abgelehnt)"}</h4>
+                <div className="findings">
+                  {findings.violations?.map((f, i) => (
+                    <div key={`v${i}`} className="error">
+                      [{f.rule_id}] {f.path}: {f.message}
+                    </div>
+                  ))}
+                  {findings.warnings?.map((w, i) => (
+                    <div key={`w${i}`} className="warning">
+                      [{w.rule_id}] {w.path}: {w.message}
+                    </div>
+                  ))}
+                  {(!findings.violations || findings.violations.length === 0) &&
+                    (!findings.warnings || findings.warnings.length === 0) && (
+                      <div className="muted">Keine Auffälligkeiten.</div>
+                    )}
+                </div>
+                {latestAccepted && <IffReview iffJson={latestAccepted.iff_json} />}
+                {latest.accepted ? (
+                  <details>
+                    <summary>IFF-JSON</summary>
+                    <pre className="json">{latest.iff_json}</pre>
+                  </details>
+                ) : null}
+              </div>
+            )}
+            {!latest && (
+              <div className="panel">
+                <p className="muted">Noch keine IFF-Einreichung.</p>
+              </div>
+            )}
+          </>
+        )}
+
+        {reviewTab === "dokument" && item && (
+          <div className="panel">
+            <ul className="filelist doc-list">
               {item.documents.map((doc) => (
                 <li key={doc.docId}>
-                  <strong>{doc.filename}</strong>{" "}
+                  <button
+                    className={viewerDocId === doc.docId ? "primary" : ""}
+                    onClick={() => setViewerDocId(doc.docId)}
+                  >
+                    {doc.filename}
+                  </button>{" "}
                   <span className="kv">
-                    ({doc.docId}, {doc.type})
+                    ({doc.type}
+                    {doc.notes.length > 0 ? `, ${doc.notes.join("; ")}` : ""})
                   </span>
-                  {doc.notes.length > 0 && <div className="kv">{doc.notes.join("; ")}</div>}
                 </li>
               ))}
             </ul>
-            <pre className="json" style={{ maxHeight: 240 }}>
-              {item.metadata_set}
-            </pre>
-          </details>
-        </div>
-      )}
-    </div>
+            {viewerDocId &&
+              (() => {
+                const doc = item.documents.find((d) => d.docId === viewerDocId);
+                if (!doc) return null;
+                return (
+                  <FileViewerBody
+                    itemId={itemId}
+                    doc={{
+                      docId: doc.docId,
+                      filename: doc.filename,
+                      type: doc.type,
+                      notes: doc.notes,
+                    }}
+                    manifest={item.manifest}
+                    onOpenDoc={(docId) => setViewerDocId(docId)}
+                  />
+                );
+              })()}
+            <details style={{ marginTop: 10 }}>
+              <summary>Metadaten (System-Prompt-Zusatz)</summary>
+              <pre className="json" style={{ maxHeight: 240 }}>
+                {item.metadata_set}
+              </pre>
+            </details>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

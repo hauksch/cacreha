@@ -1,14 +1,26 @@
 import { buildApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { RetentionService } from "./retention-service.ts";
-import { createPiExecutor } from "./run-service.ts";
+import { createPiExecutor, type ResolvedAiSettings } from "./run-service.ts";
 import { createAppServices } from "./services.ts";
 
 export async function main(): Promise<void> {
   const config = loadConfig();
-  const { services, store, queue } = createAppServices(config, {
-    runExecutor: createPiExecutor(config.llmProvider, config.llmModelId, config.thinkingLevel),
-  });
+  // The executor reads AI settings per run — Verwaltung changes apply
+  // to the next run without a restart.
+  let configServiceRef: { getAiSettings: () => ResolvedAiSettings } | undefined;
+  const executor = createPiExecutor(
+    () =>
+      configServiceRef?.getAiSettings() ?? {
+        provider: config.llmProvider,
+        model: config.llmModelId,
+        thinkingLevel: config.thinkingLevel,
+        baseUrls: {},
+      },
+    { provider: config.llmProvider, model: config.llmModelId },
+  );
+  const { services, store, queue } = createAppServices(config, { runExecutor: executor });
+  configServiceRef = services.configService;
   const retention = new RetentionService(services.db, store, services.items);
 
   if (services.auth.countUsers() === 0) {

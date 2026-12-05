@@ -22,26 +22,53 @@ export interface RunExecutor {
   thinkingLevel(): "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 }
 
-/** Production executor: pi-ai registry with env-configured keys. */
+export interface ResolvedAiSettings {
+  provider: string;
+  model: string;
+  thinkingLevel: string;
+  baseUrls: Record<string, string>;
+}
+
+/**
+ * Production executor: pi-ai registry with settings read per call — changes
+ * in the Verwaltung apply to the next run without a restart. Base-URL
+ * overrides are applied by returning a shallow-patched model copy.
+ */
 export function createPiExecutor(
-  provider: string,
-  modelId: string,
-  thinkingLevel: string,
-): RunExecutor {
+  getSettings: () => ResolvedAiSettings,
+  envFallback: { provider: string; model: string },
+): RunExecutor & { resolveModel: (provider: string, modelId: string) => Model<any> | undefined } {
   const models = createModels();
-  const model = () => {
-    if (!modelId)
-      throw new Error(
-        "CCH_MODEL is not configured — set CCH_PROVIDER/CCH_MODEL for the LLM backend",
-      );
+
+  const resolveModel = (provider: string, modelId: string): Model<any> | undefined => {
+    if (!modelId) return undefined;
+    const settings = getSettings();
     const model = models.getModel(provider, modelId);
-    if (!model) throw new Error(`model „${modelId}“ not found for provider „${provider}“`);
-    return model as Model<any>;
+    if (!model) return undefined;
+    const baseUrlOverride = settings.baseUrls[provider];
+    if (!baseUrlOverride) return model as Model<any>;
+    return { ...(model as Model<any>), baseUrl: baseUrlOverride };
   };
+
+  const model = (): Model<any> => {
+    const settings = getSettings();
+    if (!settings.model)
+      throw new Error(
+        "KI-Modell ist nicht konfiguriert — in der Verwaltung unter „Einstellungen“ setzen (oder CCH_PROVIDER/CCH_MODEL).",
+      );
+    return (
+      resolveModel(settings.provider, settings.model) ??
+      (() => {
+        throw new Error(`model „${settings.model}“ not found for provider „${settings.provider}“`);
+      })()
+    );
+  };
+
   return {
     model,
+    resolveModel,
     streamFn: () => models.streamSimple.bind(models) as unknown as StreamFn,
-    thinkingLevel: () => thinkingLevel as ReturnType<RunExecutor["thinkingLevel"]>,
+    thinkingLevel: () => getSettings().thinkingLevel as ReturnType<RunExecutor["thinkingLevel"]>,
   };
 }
 
@@ -77,6 +104,8 @@ export interface DemoAwareExecutor {
 export interface RunServiceOptions {
   /** OCR provider handed to agent runs (in-application Tesseract pool). */
   ocr?: OcrProvider;
+  /** Resolve a variant model override against the LLM registry. */
+  resolveModel?: (provider: string, modelId: string) => Model<any> | undefined;
   /** Used only for items whose metadata carries a `demo_script` key. */
   demoExecutor?: DemoAwareExecutor;
   demoScripts?: Record<string, DemoScriptEntry>;
@@ -170,6 +199,8 @@ export class RunService {
     if (!item) return { error: "not found" };
     if (item.status === "running" || item.status === "queued")
       return { error: "a run is already active" };
+    if (item.status === "exported")
+      return { error: "Vorgang ist bereits exportiert und abgeschlossen" };
     const ingest = this.#items.ingestData(itemId);
     if (!ingest) return { error: "item has no ingest data" };
 
@@ -186,13 +217,31 @@ export class RunService {
     // Demo mode: items whose metadata carries a `demo_script` key run against
     // the scripted executor instead of the production LLM.
     const demoScript = this.#demoScriptFor(itemId);
-    const executor: RunExecutor =
+    const baseExecutor: RunExecutor =
       demoScript && this.#options.demoExecutor
         ? this.#options.demoExecutor.prepareDemoRun(demoScript)
         : this.#executor;
 
+    // Variant overrides: model id resolved against the registry (provider from
+    // the current AI settings), thinking level from the variant.
+    const ai = this.#config.getAiSettings();
+    let effectiveModel = baseExecutor.model();
+    let effectiveThinking = baseExecutor.thinkingLevel();
+    if (resolved?.variant.model) {
+      const override = this.#options.resolveModel?.(ai.provider, resolved.variant.model);
+      if (override) effectiveModel = override;
+    }
+    if (resolved?.variant.thinkingLevel) {
+      effectiveThinking = resolved.variant.thinkingLevel as typeof effectiveThinking;
+    }
+    // Thread the effective model/thinking through as the run's executor.
+    const executor: RunExecutor = {
+      model: () => effectiveModel,
+      streamFn: baseExecutor.streamFn,
+      thinkingLevel: () => effectiveThinking,
+    };
+
     const runId = `run_${uuid()}`;
-    const model = executor.model();
     this.#db.sqlite
       .prepare(
         `INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at)
@@ -202,8 +251,8 @@ export class RunService {
         runId,
         itemId,
         userId,
-        model.id ?? "unknown",
-        executor.thinkingLevel(),
+        effectiveModel.id ?? "unknown",
+        effectiveThinking,
         resolved?.experiment.id ?? null,
         resolved?.variant.key ?? null,
         now(),

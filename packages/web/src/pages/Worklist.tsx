@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, type User, type WorkItem } from "../api.ts";
 import { useAuth } from "../auth.tsx";
-import { ItemDetail } from "./ItemDetail.tsx";
+import { ItemWorkspace } from "./ItemWorkspace.tsx";
 
 const STATUS_LABELS: Record<string, string> = {
   new: "neu",
@@ -301,7 +301,7 @@ export function WorklistPage() {
 
       <div className="detail-host">
         {selectedId ? (
-          <ItemDetail
+          <ItemWorkspace
             itemId={selectedId}
             onClose={() => setSearchParams({}, { replace: true })}
             onChanged={refresh}

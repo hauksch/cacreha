@@ -50,7 +50,7 @@ export interface ExperimentDefinition {
   variants: Array<{
     key: string;
     weight: number;
-    promptPatch?: { prepend?: string; append?: string };
+    promptPatch?: { prepend?: string; append?: string; override?: string };
     disabledTools?: string[];
     model?: string;
     thinkingLevel?: string;
@@ -185,6 +185,8 @@ export const api = {
     }),
   startRun: (id: string) => request<{ run_id: string }>("POST", `/api/v1/items/${id}/runs`, {}),
   submissions: (id: string) => request<Submission[]>("GET", `/api/v1/items/${id}/submissions`),
+  revokeSignOff: (id: string) =>
+    request<{ ok: true }>("POST", `/api/v1/items/${id}/revoke-signoff`, {}),
   signOff: (id: string) => request<{ ok: true }>("POST", `/api/v1/items/${id}/signoff`, {}),
   assign: (id: string, userId: string | null) =>
     request<{ ok: true }>("POST", `/api/v1/items/${id}/assign`, { user_id: userId }),
@@ -223,6 +225,25 @@ export const api = {
       retentionDays: number;
       eventCodes: Array<{ code: string; label: string; category: string; sign: string | null }>;
     }>("GET", "/api/v1/config"),
+  getAiConfig: () =>
+    request<{
+      provider: string;
+      model: string;
+      thinkingLevel: string;
+      baseUrls: Record<string, string>;
+    }>("GET", "/api/v1/config/ai"),
+  patchAiConfig: (patch: {
+    provider?: string;
+    model?: string;
+    thinkingLevel?: string;
+    baseUrls?: Record<string, string>;
+  }) =>
+    request<{
+      provider: string;
+      model: string;
+      thinkingLevel: string;
+      baseUrls: Record<string, string>;
+    }>("PATCH", "/api/v1/config/ai", patch),
   patchConfig: (patch: { retentionDays?: number }) =>
     request<{ retentionDays: number }>("PATCH", "/api/v1/config", patch),
   setExperimentStatus: (id: string, status: string) =>

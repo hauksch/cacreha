@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type ExperimentDefinition, type User } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 
-type Tab = "users" | "clients" | "config" | "experiments" | "queue" | "audit";
+type Tab = "users" | "clients" | "config" | "settings" | "experiments" | "queue" | "audit";
 
 const TAB_LABELS: Array<{ key: Tab; label: string; adminOnly: boolean }> = [
   { key: "users", label: "Benutzer", adminOnly: true },
   { key: "clients", label: "Mandanten", adminOnly: true },
   { key: "config", label: "Konfiguration", adminOnly: true },
+  { key: "settings", label: "Einstellungen (KI & API)", adminOnly: true },
   { key: "experiments", label: "Experimente", adminOnly: false },
   { key: "queue", label: "Warteschlange", adminOnly: false },
   { key: "audit", label: "Audit", adminOnly: true },
@@ -37,20 +38,6 @@ interface EventCodeRow {
   sign: string | null;
 }
 
-interface ExperimentDef {
-  id: string;
-  name: string;
-  status: string;
-  trafficSplit: number;
-  match?: { attachmentTypes?: string[] };
-  variants: Array<{
-    key: string;
-    weight: number;
-    promptPatch?: { prepend?: string; append?: string };
-    model?: string;
-  }>;
-}
-
 export function AdminPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -73,6 +60,7 @@ export function AdminPage() {
       {tab === "users" && <UsersTab />}
       {tab === "clients" && <ClientsTab />}
       {tab === "config" && <ConfigTab />}
+      {tab === "settings" && isAdmin && <SettingsTab />}
       {tab === "experiments" && <ExperimentsTab />}
       {tab === "queue" && <QueueTab />}
       {tab === "audit" && <AuditTab />}
@@ -495,9 +483,245 @@ function ConfigTab() {
   );
 }
 
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+function SettingsTab() {
+  const [ai, setAi] = useState({
+    provider: "",
+    model: "",
+    thinkingLevel: "medium",
+    baseUrls: {} as Record<string, string>,
+  });
+  const [newBaseUrlProvider, setNewBaseUrlProvider] = useState("");
+  const [newBaseUrl, setNewBaseUrl] = useState("");
+  const [systemUsers, setSystemUsers] = useState<User[]>([]);
+  const [newKey, setNewKey] = useState("");
+  const [status, setStatus] = useState("");
+
+  const refresh = useCallback(() => {
+    api
+      .getAiConfig()
+      .then(setAi)
+      .catch(() => {});
+    api
+      .usersDetailed()
+      .then((users) => setSystemUsers(users.filter((u) => u.role === "system" && !u.disabled)))
+      .catch(() => {});
+  }, []);
+  useEffect(refresh, [refresh]);
+
+  const saveAi = () => {
+    api
+      .patchAiConfig(ai)
+      .then((next) => {
+        setAi(next);
+        setStatus("KI-Einstellungen gespeichert — gilt für neu gestartete Runs.");
+      })
+      .catch((err: Error) => setStatus(err.message));
+  };
+
+  const rotateKey = async (id: string, name: string) => {
+    try {
+      const result = await api.rotateApiKey(id);
+      setNewKey(`API-Key für ${name} (nur jetzt sichtbar): ${result.key}`);
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  };
+
+  return (
+    <div>
+      <div className="panel">
+        <h4>KI (LLM-Backend)</h4>
+        <p className="kv">
+          Gilt für neu gestartete Runs. API-Schlüssel des Providers kommen aus den
+          Umgebungsvariablen des Servers (z. B. ANTHROPIC_API_KEY).
+        </p>
+        <div className="right wrap">
+          <label className="kv">
+            Provider:
+            <input
+              value={ai.provider}
+              onChange={(e) => setAi({ ...ai, provider: e.target.value })}
+              style={{ width: 160 }}
+            />
+          </label>
+          <label className="kv">
+            Modell-ID:
+            <input
+              value={ai.model}
+              onChange={(e) => setAi({ ...ai, model: e.target.value })}
+              style={{ width: 260 }}
+            />
+          </label>
+          <label className="kv">
+            Thinking:
+            <select
+              value={ai.thinkingLevel}
+              onChange={(e) => setAi({ ...ai, thinkingLevel: e.target.value })}
+            >
+              {THINKING_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="primary" onClick={saveAi}>
+            Speichern
+          </button>
+        </div>
+        <h4 style={{ marginTop: 14 }}>Base-URL-Overrides (Proxy/Gateway)</h4>
+        <table className="list">
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Base-URL</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(ai.baseUrls).map(([provider, url]) => (
+              <tr key={provider}>
+                <td>{provider}</td>
+                <td>
+                  <input
+                    value={url}
+                    style={{ width: "100%" }}
+                    onChange={(e) =>
+                      setAi({ ...ai, baseUrls: { ...ai.baseUrls, [provider]: e.target.value } })
+                    }
+                  />
+                </td>
+                <td>
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      const next = { ...ai.baseUrls };
+                      delete next[provider];
+                      setAi({ ...ai, baseUrls: next });
+                    }}
+                  >
+                    Entfernen
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="right wrap" style={{ marginTop: 8 }}>
+          <input
+            placeholder="Provider"
+            value={newBaseUrlProvider}
+            onChange={(e) => setNewBaseUrlProvider(e.target.value)}
+          />
+          <input
+            placeholder="Base-URL"
+            value={newBaseUrl}
+            onChange={(e) => setNewBaseUrl(e.target.value)}
+            style={{ minWidth: 280 }}
+          />
+          <button
+            onClick={() => {
+              if (!newBaseUrlProvider) return;
+              setAi({ ...ai, baseUrls: { ...ai.baseUrls, [newBaseUrlProvider]: newBaseUrl } });
+              setNewBaseUrlProvider("");
+              setNewBaseUrl("");
+            }}
+          >
+            Hinzufügen
+          </button>
+        </div>
+        <div className="right" style={{ marginTop: 8 }}>
+          <button className="primary" onClick={saveAi}>
+            Alles speichern
+          </button>
+          {status && <span className="kv">{status}</span>}
+        </div>
+      </div>
+
+      <div className="panel">
+        <h4>API-Zugriff (Intake-Endpunkt für Mail-Fetcher)</h4>
+        <p className="kv">
+          POST /api/v1/items mit „Authorization: Bearer &lt;Key&gt;“ — Keys gelten pro
+          system-Benutzer. Anlegen im Tab „Benutzer“ (Rolle system).
+        </p>
+        <ul className="filelist">
+          {systemUsers.map((u) => (
+            <li key={u.id}>
+              <strong>{u.name}</strong> <span className="kv">(system)</span>
+              <button onClick={() => void rotateKey(u.id, u.name)}>API-Key rotieren</button>
+            </li>
+          ))}
+          {systemUsers.length === 0 && <li className="muted">Keine system-Benutzer vorhanden.</li>}
+        </ul>
+        {newKey && (
+          <p className="findings">
+            <code>{newKey}</code>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface VariantDraft {
+  key: string;
+  weight: number;
+  promptOverride: string;
+  model: string;
+  thinkingLevel: string;
+}
+
+interface ExperimentDraft {
+  id: string;
+  name: string;
+  status: string;
+  trafficSplit: number;
+  attachmentTypes: string;
+  variants: VariantDraft[];
+}
+
+function toDraft(def: ExperimentDefinition): ExperimentDraft {
+  return {
+    id: def.id,
+    name: def.name,
+    status: def.status,
+    trafficSplit: def.trafficSplit,
+    attachmentTypes: def.match?.attachmentTypes?.join(", ") ?? "",
+    variants: def.variants.map((v) => ({
+      key: v.key,
+      weight: v.weight,
+      promptOverride: v.promptPatch?.override ?? "",
+      model: v.model ?? "",
+      thinkingLevel: v.thinkingLevel ?? "medium",
+    })),
+  };
+}
+
+function fromDraft(draft: ExperimentDraft): ExperimentDefinition {
+  return {
+    id: draft.id,
+    name: draft.name,
+    status: draft.status as ExperimentDefinition["status"],
+    trafficSplit: draft.trafficSplit,
+    match: draft.attachmentTypes.trim()
+      ? { attachmentTypes: draft.attachmentTypes.split(",").map((s) => s.trim()) }
+      : undefined,
+    variants: draft.variants.map((v) => ({
+      key: v.key,
+      weight: v.weight,
+      ...(v.promptOverride.trim() ? { promptPatch: { override: v.promptOverride } } : {}),
+      ...(v.model ? { model: v.model } : {}),
+      ...(v.thinkingLevel ? { thinkingLevel: v.thinkingLevel } : {}),
+    })),
+  };
+}
+
 function ExperimentsTab() {
-  const [experiments, setExperiments] = useState<ExperimentDef[]>([]);
-  const [jsonText, setJsonText] = useState("[]");
+  const [experiments, setExperiments] = useState<ExperimentDefinition[]>([]);
+  const [drafts, setDrafts] = useState<ExperimentDraft[]>([]);
+  const [selectedId, setSelectedId] = useState("");
   const [status, setStatus] = useState("");
 
   const refresh = useCallback(() => {
@@ -505,11 +729,37 @@ function ExperimentsTab() {
       .experiments()
       .then((defs) => {
         setExperiments(defs);
-        setJsonText(JSON.stringify(defs, null, 2));
+        setDrafts(defs.map(toDraft));
       })
       .catch(() => {});
   }, []);
   useEffect(refresh, [refresh]);
+
+  const selected = drafts.find((d) => d.id === selectedId);
+
+  const updateSelected = (mutate: (draft: ExperimentDraft) => void): void => {
+    setDrafts((prev) =>
+      prev.map((d) => {
+        if (d.id !== selectedId) return d;
+        const copy = structuredClone(d);
+        mutate(copy);
+        return copy;
+      }),
+    );
+  };
+
+  const save = () => {
+    if (!selected) return;
+    const definition = fromDraft(selected);
+    const others = drafts.filter((d) => d.id !== selected.id).map(fromDraft);
+    api
+      .setExperiments([...others, definition])
+      .then(() => {
+        setStatus("Gespeichert.");
+        refresh();
+      })
+      .catch((err: Error) => setStatus(err.message));
+  };
 
   const setStatusFor = (id: string, newStatus: string) => {
     api
@@ -518,22 +768,61 @@ function ExperimentsTab() {
       .catch((err: Error) => alert(err.message));
   };
 
-  const saveJson = () => {
-    try {
-      const parsed = JSON.parse(jsonText) as ExperimentDefinition[];
-      api
-        .setExperiments(parsed)
-        .then(() => setStatus("Gespeichert."))
-        .catch((err: Error) => setStatus(err.message));
-    } catch (err) {
-      setStatus(`Ungültiges JSON: ${String(err)}`);
-    }
+  const remove = (id: string) => {
+    if (!window.confirm("Experiment löschen?")) return;
+    api
+      .setExperiments(experiments.filter((e) => e.id !== id))
+      .then(refresh)
+      .catch((err: Error) => alert(err.message));
+  };
+
+  const newExperiment = () => {
+    const id = `exp-${Date.now()}`;
+    api
+      .setExperiments([
+        ...experiments,
+        {
+          id,
+          name: "Neues Experiment",
+          status: "paused",
+          trafficSplit: 1,
+          variants: [
+            { key: "control", weight: 50 },
+            { key: "variante-b", weight: 50 },
+          ],
+        },
+      ])
+      .then(() => {
+        setSelectedId(id);
+        refresh();
+      })
+      .catch((err: Error) => alert(err.message));
+  };
+
+  const patchVariant = (vi: number, patch: Partial<VariantDraft>): void => {
+    setDrafts((prev) =>
+      prev.map((d) =>
+        d.id === selectedId
+          ? { ...d, variants: d.variants.map((vv, i) => (i === vi ? { ...vv, ...patch } : vv)) }
+          : d,
+      ),
+    );
+  };
+
+  const patchDraft = (patch: Partial<ExperimentDraft>): void => {
+    setDrafts((prev) => prev.map((d) => (d.id === selectedId ? { ...d, ...patch } : d)));
   };
 
   return (
     <div>
       <div className="panel">
-        <h4>Experimente</h4>
+        <div className="right wrap">
+          <h4 style={{ margin: 0 }}>Experimente</h4>
+          <span className="spacer" style={{ flex: 1 }} />
+          <button className="primary" onClick={newExperiment}>
+            Neues Experiment
+          </button>
+        </div>
         <table className="list">
           <thead>
             <tr>
@@ -546,7 +835,11 @@ function ExperimentsTab() {
           </thead>
           <tbody>
             {experiments.map((e) => (
-              <tr key={e.id}>
+              <tr
+                key={e.id}
+                className={e.id === selectedId ? "selected" : ""}
+                onClick={() => setSelectedId(e.id)}
+              >
                 <td className="kv">{e.id}</td>
                 <td>{e.name}</td>
                 <td>
@@ -555,36 +848,145 @@ function ExperimentsTab() {
                   </span>
                 </td>
                 <td className="kv">{e.variants.map((v) => `${v.key} (${v.weight})`).join(", ")}</td>
-                <td className="right">
+                <td className="right" onClick={(ev) => ev.stopPropagation()}>
                   {["active", "paused", "done"].map((s) => (
                     <button key={s} disabled={e.status === s} onClick={() => setStatusFor(e.id, s)}>
                       {s}
                     </button>
                   ))}
+                  <button className="danger" onClick={() => remove(e.id)}>
+                    Löschen
+                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
         <p className="kv">
-          Auswertung unter <strong>Auswertung</strong> im Hauptmenü.
+          Zuordnung zu Runs: pro Run deterministisch (Hash aus Experiment-ID + Run). Auswertung
+          unter „Auswertung“.
         </p>
       </div>
-      <div className="panel">
-        <h4>Definitionen (JSON)</h4>
-        <textarea
-          style={{ width: "100%", minHeight: 220 }}
-          value={jsonText}
-          onChange={(e) => setJsonText(e.target.value)}
-          spellCheck={false}
-        />
-        <div className="right" style={{ marginTop: 8 }}>
-          <button className="primary" onClick={saveJson}>
-            Speichern
+
+      {selected && (
+        <div className="panel">
+          <h4>Experiment bearbeiten: {selected.id}</h4>
+          <div className="right wrap">
+            <label className="kv">
+              Name:
+              <input value={selected.name} onChange={(e) => patchDraft({ name: e.target.value })} />
+            </label>
+            <label className="kv">
+              Traffic-Split (0–1):
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="1"
+                value={selected.trafficSplit}
+                onChange={(e) => patchDraft({ trafficSplit: Number(e.target.value) })}
+                style={{ width: 80 }}
+              />
+            </label>
+            <label className="kv">
+              Anwenden bei Dateitypen (leer = alle):
+              <input
+                value={selected.attachmentTypes}
+                onChange={(e) => patchDraft({ attachmentTypes: e.target.value })}
+                placeholder="pdf, eml"
+              />
+            </label>
+          </div>
+
+          {selected.variants.map((v, vi) => (
+            <div key={vi} className="panel" style={{ background: "var(--soft)", marginBottom: 8 }}>
+              <div className="right wrap">
+                <label className="kv">
+                  Key:
+                  <input
+                    value={v.key}
+                    onChange={(e) => patchVariant(vi, { key: e.target.value })}
+                    style={{ width: 140 }}
+                  />
+                </label>
+                <label className="kv">
+                  Gewicht:
+                  <input
+                    type="number"
+                    value={v.weight}
+                    onChange={(e) => patchVariant(vi, { weight: Number(e.target.value) })}
+                    style={{ width: 70 }}
+                  />
+                </label>
+                <label className="kv">
+                  Modell (leer = Standard):
+                  <input
+                    value={v.model}
+                    onChange={(e) => patchVariant(vi, { model: e.target.value })}
+                  />
+                </label>
+                <label className="kv">
+                  Thinking:
+                  <select
+                    value={v.thinkingLevel}
+                    onChange={(e) => patchVariant(vi, { thinkingLevel: e.target.value })}
+                  >
+                    {THINKING_LEVELS.map((level) => (
+                      <option key={level} value={level}>
+                        {level}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="kv" style={{ display: "block", marginTop: 8 }}>
+                Prompt-Override (vollständiger Basis-Prompt; leer = Standard-Prompt):
+                <textarea
+                  style={{ width: "100%", minHeight: 140, fontFamily: "monospace" }}
+                  value={v.promptOverride}
+                  onChange={(e) => patchVariant(vi, { promptOverride: e.target.value })}
+                  spellCheck={false}
+                />
+              </label>
+              <p className="kv">
+                Der Override ersetzt Rolle/Arbeitsweise/Regeln komplett. Die Dokumenten-Metadaten
+                des Vorgangs werden weiterhin automatisch angehängt.
+              </p>
+            </div>
+          ))}
+          <button
+            onClick={() =>
+              setDrafts((prev) =>
+                prev.map((d) =>
+                  d.id === selected.id
+                    ? {
+                        ...d,
+                        variants: [
+                          ...d.variants,
+                          {
+                            key: `variante-${d.variants.length + 1}`,
+                            weight: 25,
+                            promptOverride: "",
+                            model: "",
+                            thinkingLevel: "medium",
+                          },
+                        ],
+                      }
+                    : d,
+                ),
+              )
+            }
+          >
+            Variante hinzufügen
           </button>
-          <span className="kv">{status}</span>
+          <div className="right" style={{ marginTop: 10 }}>
+            <button className="primary" onClick={save}>
+              Experiment speichern
+            </button>
+            <span className="kv">{status}</span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

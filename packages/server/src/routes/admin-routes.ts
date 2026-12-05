@@ -151,6 +151,31 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     async () => services.configService.getEventCodes().entries,
   );
 
+  app.get("/api/v1/config/ai", { preHandler: guards.requireUser("admin") }, async () =>
+    services.configService.getAiSettings(),
+  );
+
+  app.patch("/api/v1/config/ai", { preHandler: guards.requireUser("admin") }, async (request) => {
+    const body = request.body as {
+      provider?: string;
+      model?: string;
+      thinkingLevel?: string;
+      baseUrls?: Record<string, string>;
+    };
+    const next = services.configService.setAiSettings(body);
+    services.items.audit(
+      request.user!.id,
+      "config.ai",
+      "",
+      JSON.stringify({
+        provider: next.provider,
+        model: next.model,
+        thinkingLevel: next.thinkingLevel,
+      }),
+    );
+    return next;
+  });
+
   // ---- experiments -------------------------------------------------------------
   app.post("/api/v1/experiments", { preHandler: guards.requireUser("admin") }, async (request) => {
     services.runs.setExperiments(request.body as never);

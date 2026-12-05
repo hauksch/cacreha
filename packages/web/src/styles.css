@@ -5,6 +5,7 @@
   --text: #1c2530;
   --muted: #67707d;
   --accent: #2f5fd0;
+  --accent-contrast: #ffffff;
   --danger: #b3312c;
   --ok: #1d7a45;
   --warn: #9a6b0f;
@@ -22,6 +23,7 @@
   --text: #dde3ea;
   --muted: #96a0ac;
   --accent: #7aa2ff;
+  --accent-contrast: #10151c;
   --danger: #e0706a;
   --ok: #57b47d;
   --warn: #d3a44a;
@@ -40,6 +42,7 @@
     --text: #dde3ea;
     --muted: #96a0ac;
     --accent: #7aa2ff;
+    --accent-contrast: #10151c;
     --danger: #e0706a;
     --ok: #57b47d;
     --warn: #d3a44a;
@@ -77,6 +80,7 @@ code,
 button {
   border: 1px solid var(--line);
   background: var(--panel);
+  color: var(--text);
   padding: 6px 12px;
   border-radius: 6px;
   cursor: pointer;
@@ -87,7 +91,7 @@ button:hover {
 }
 button.primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast);
   border-color: var(--accent);
 }
 button.danger {
@@ -238,12 +242,37 @@ pre.json {
 
 .split-layout {
   display: grid;
-  grid-template-columns: minmax(360px, 42%) 1fr;
-  gap: 14px;
+  grid-template-columns: minmax(280px, 1fr) 3fr 3fr;
+  gap: 12px;
   padding: 14px;
-  max-width: 1500px;
-  margin: 0 auto;
   align-items: start;
+  height: calc(100vh - 70px);
+}
+.work-detail {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+}
+.chat-pane,
+.review-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+}
+.chat-pane .chat {
+  flex: 1;
+  min-height: 260px;
+}
+.list-pane {
+  position: sticky;
+  top: 14px;
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
 }
 .list-pane {
   display: flex;
@@ -290,8 +319,16 @@ tr.selected td {
 button.icon {
   padding: 2px 8px;
 }
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
   .split-layout {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .list-pane {
+    position: static;
+    max-height: none;
+  }
+  .work-detail {
     grid-template-columns: 1fr;
   }
 }
@@ -355,6 +392,8 @@ button.icon {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
 }
 .buttonlike:hover {
   border-color: var(--accent);
@@ -453,4 +492,19 @@ button.icon {
 }
 .tool-state {
   margin-left: auto;
+}
+
+.tabbar {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.tabbar button {
+  margin-left: 0;
+}
+.doc-list li {
+  margin-bottom: 6px;
+}
+.doc-list button {
+  margin-left: 0;
 }

@@ -26,10 +26,10 @@ Die Demo-Zugänge stehen auch als Klick-Hinweis auf der Login-Seite.
    narratieren: Werkzeugaufrufe (`search_text`, `read_document`) erscheinen
    live; danach die Zusammenfassung und Status „wartet auf Freigabe“. IFF-Karte
    zeigen (Debitor, H05 1.200,00 EUR, Beleg) → **Freigeben**.
-3. **„Eingescannte Anfrage“** → „Agent starten“. Der Agent stellt eine
-   Rückfrage (Scan ohne Textebene, OCR nicht verfügbar). Live im Chat
-   antworten — oder den Auto-Antwort-Fallback zeigen. Danach Freigabe-Karte:
-   die Angaben stammen aus der Antwort, nicht aus dem Dokument.
+3. **„Eingescannte Anfrage“** → „Agent starten“. Der Agent lässt OCR laufen
+   (Werkzeug-Feed zeigt `ocr_page`), erkennt den Text und stellt zur
+   Bestätigung eine Rückfrage. Bestätigen — die Angaben stammen aus dem Scan.
+   Danach Freigabe-Karte.
 4. **„Zahlungseingang RE-2026-100“**: erste Einreichung verstößt gegen die
    Regelprüfung (Zahlung > Forderung) → REJECTED im Chat sichtbar → korrigierte
    Einreichung wird akzeptiert. Einreichungshistorie (2 Einträge) zeigen.

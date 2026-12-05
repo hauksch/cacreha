@@ -235,24 +235,23 @@ export function buildDemoScripts(): Record<string, DemoScript> {
       responses: [
         fauxAssistantMessage([call("list_documents", {})], toolUse),
         fauxAssistantMessage([call("ocr_status", { doc_id: "doc-0000" })], toolUse),
+        fauxAssistantMessage([call("ocr_page", { doc_id: "doc-0000", page: 1 })], toolUse),
         fauxAssistantMessage(
           [
             call("ask_user", {
               question:
-                "Das Dokument liegt nur als Scan ohne Textebene vor und OCR ist auf dieser Instanz nicht verfügbar. Bitte nennen Sie mir Debitor, Anschrift, Belegnummer und offenen Betrag.",
+                "Per OCR wurde der folgende Text erkannt: Erika Musterfrau, Musterweg 2, 12345 Musterstadt, Belegnummer RE-2026-089, 350,00 EUR, Dienstleistungsvertrag vom 28.02.2026. Bitte bestätigen Sie die erkannten Angaben.",
             }),
           ],
           toolUse,
         ),
         fauxAssistantMessage([call("submit_iff", scanIff)], toolUse),
         fauxAssistantMessage(
-          "Fall laut Ihren Angaben erstellt: Erika Musterfrau, Hauptforderung 350,00 EUR (Beleg RE-2026-089). Bitte prüfen Sie die Angaben besonders sorgfältig, da sie nicht aus dem Dokument belegt sind.",
+          "Fall aus dem Scan erstellt (OCR, vom Benutzer bestätigt): Erika Musterfrau, Hauptforderung 350,00 EUR, Beleg RE-2026-089.",
           { stopReason: "stop" },
         ),
       ],
-      askUserReplies: [
-        "Debitor: Erika Musterfrau, Musterweg 2, 12345 Musterstadt. Belegnummer RE-2026-089, offener Betrag 350,00 EUR, Dienstleistungsvertrag vom 28.02.2026.",
-      ],
+      askUserReplies: ["Bestätigt."],
     },
     regelverstoß: {
       key: "regelverstoß",

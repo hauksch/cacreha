@@ -5,6 +5,12 @@ export interface PromptPatch {
   prepend?: string;
   /** Appended after the base prompt, before the metadata block. */
   append?: string;
+  /**
+   * Replaces the complete base prompt (role, IFF shape, codes, rules,
+   * workflow). The per-item metadata block is still appended — the variant
+   * author owns everything else. Empty/absent = standard prompt.
+   */
+  override?: string;
 }
 
 const IFF_SHAPE = `## Ziel: das Intermediate Import Format (IFF)
@@ -95,15 +101,23 @@ export function buildSystemPrompt(options: BuildPromptOptions): string {
     .join("\n");
 
   const parts: string[] = [];
+  const override = options.patch?.override?.trim();
   if (options.patch?.prepend) parts.push(options.patch.prepend);
-  parts.push(
-    `Du bist Fall-Erstellungs-Agent einer Inkasso-Kanzlei. Deine Aufgabe: aus den Dokumenten eines Vorgangs (E-Mails, PDFs, Tabellen etc.)_cases präzise zu erfassen und als IFF zu übergeben. Du arbeitest mit menschlicher Freigabe — du signierst nichts selbst.`,
-  );
-  parts.push(IFF_SHAPE);
-  parts.push(`## Ereigniscodes (Tabelle)\n${codeLines}`);
-  parts.push(RULES_SUMMARY);
-  parts.push(WORKFLOW);
-  if (options.itemContext) parts.push(`## Vorgangs-Kontext\n${options.itemContext}`);
+  if (override) {
+    // Full prompt A/B: the variant owns the complete instructions; only the
+    // per-item data (metadata, optional context) is still appended.
+    parts.push(override);
+    if (options.itemContext) parts.push(`## Vorgangs-Kontext\n${options.itemContext}`);
+  } else {
+    parts.push(
+      `Du bist Fall-Erstellungs-Agent einer Inkasso-Kanzlei. Deine Aufgabe: die Dokumente eines Vorgangs (E-Mails, PDFs, Tabellen etc.) als Fälle zu erfassen und als IFF zu übergeben. Du arbeitest mit menschlicher Freigabe — du signierst nichts selbst.`,
+    );
+    parts.push(IFF_SHAPE);
+    parts.push(`## Ereigniscodes (Tabelle)\n${codeLines}`);
+    parts.push(RULES_SUMMARY);
+    parts.push(WORKFLOW);
+    if (options.itemContext) parts.push(`## Vorgangs-Kontext\n${options.itemContext}`);
+  }
   if (options.patch?.append) parts.push(options.patch.append);
   parts.push(`## Dokumente dieses Vorgangs\n\n${options.metadataSet}`);
   return parts.join("\n\n");

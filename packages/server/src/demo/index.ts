@@ -21,8 +21,8 @@ const CHEATSHEET = `
    1. Als lea anmelden → Vorgangsliste
    2. „Rechnung RE-2026-041“ → Agent starten → Werkzeug-Stream
       erzählen → Freigabe-Karte → Sign-off
-   3. „Eingescannte Anfrage“ → Agent startet → Rückfrage
-      beantworten (Auto-Antwort greift nach kurzem Warten)
+   3. „Eingescannte Anfrage“ → OCR liest den Scan,
+      Bestätigung per Rückfrage (Auto-Antwort möglich)
    4. „Zahlungseingang RE-2026-100“ → Regelverstoß → Korrektur
    5. „Mahnung Gesamtschuldner“ → SG-Debitor + Subdebitoren
    6. „Bestandsfall AZ 202618774“ → bestehender Fall

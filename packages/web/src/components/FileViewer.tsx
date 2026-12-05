@@ -16,6 +16,42 @@ interface DocInfo {
  * csv/xlsx render as server-built grids; everything else shows the
  * structured-text sections.
  */
+/** The per-type viewer content, embeddable inline (review pane) or in the modal. */
+export function FileViewerBody({
+  itemId,
+  doc,
+  manifest,
+  onOpenDoc,
+}: {
+  itemId: string;
+  doc: DocInfo;
+  manifest: ManifestEntry[];
+  onOpenDoc: (docId: string) => void;
+}) {
+  return (
+    <div>
+      <div className="right" style={{ marginBottom: 8 }}>
+        <strong>{doc.filename}</strong>
+        <span className="badge">{doc.type}</span>
+        {doc.notes.length > 0 && <span className="kv">{doc.notes.join("; ")}</span>}
+        <span className="spacer" style={{ flex: 1 }} />
+        <a
+          className="buttonlike"
+          href={api.fileContentUrl(itemId, doc.docId)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Original öffnen
+        </a>
+      </div>
+      <div className="viewer-body">
+        <ViewerContent itemId={itemId} doc={doc} manifest={manifest} onOpenDoc={onOpenDoc} />
+      </div>
+    </div>
+  );
+}
+
+/** Modal wrapper around {@link FileViewerBody}. */
 export function FileViewer({
   itemId,
   doc,
@@ -33,25 +69,13 @@ export function FileViewer({
     <div className="viewer-overlay" onClick={onClose}>
       <div className="viewer-modal panel" onClick={(e) => e.stopPropagation()}>
         <div className="right">
-          <strong>{doc.filename}</strong>
-          <span className="badge">{doc.type}</span>
-          {doc.notes.length > 0 && <span className="kv">{doc.notes.join("; ")}</span>}
+          <strong>Dokumentvorschau</strong>
           <span className="spacer" style={{ flex: 1 }} />
-          <a
-            className="buttonlike"
-            href={api.fileContentUrl(itemId, doc.docId)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Original öffnen
-          </a>
           <button className="icon" onClick={onClose} title="Schließen">
             ✕
           </button>
         </div>
-        <div className="viewer-body">
-          <ViewerContent itemId={itemId} doc={doc} manifest={manifest} onOpenDoc={onOpenDoc} />
-        </div>
+        <FileViewerBody itemId={itemId} doc={doc} manifest={manifest} onOpenDoc={onOpenDoc} />
       </div>
     </div>
   );
