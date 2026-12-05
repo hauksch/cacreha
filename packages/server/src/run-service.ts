@@ -340,6 +340,7 @@ export class RunService {
         streamFn: runExecutor.streamFn(),
         thinkingLevel: runExecutor.thinkingLevel(),
         systemPromptPatch: promptPatch,
+        ocr: this.#options.ocr,
         callbacks: {
           askUser: (question, options) => {
             const messageId = this.#items.addMessage(

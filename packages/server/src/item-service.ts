@@ -201,6 +201,19 @@ export class ItemService {
     if (!row) return undefined;
     const parsed = JSON.parse(row.metadata) as { bundle?: StBundle; metadataSet?: string };
     if (!parsed.bundle) return undefined;
+    // JSON.stringify turns Buffers into {type:"Buffer", data:[…]} objects; the
+    // OCR tool needs the real bytes, so revive them here.
+    for (const doc of parsed.bundle.docs) {
+      const raw = doc.raw as unknown;
+      if (
+        raw &&
+        typeof raw === "object" &&
+        (raw as { type?: string }).type === "Buffer" &&
+        Array.isArray((raw as { data?: unknown }).data)
+      ) {
+        doc.raw = Buffer.from((raw as { data: number[] }).data);
+      }
+    }
     return { bundle: parsed.bundle, metadataSet: parsed.metadataSet ?? "" };
   }
 

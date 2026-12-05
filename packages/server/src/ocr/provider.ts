@@ -216,8 +216,16 @@ export class ServerOcrProvider implements OcrProvider {
         current.handler = undefined;
         clearTimeout(job.timer);
         if (message.ok) {
-          await this.#storeCache(job.sha256, job.page, message.result!);
-          job.resolve(message.result!);
+          // Tesseract reports 0–100; the OcrProvider contract uses 0–1.
+          const result = {
+            text: message.result!.text,
+            confidence:
+              message.result!.confidence !== undefined
+                ? message.result!.confidence / 100
+                : undefined,
+          };
+          await this.#storeCache(job.sha256, job.page, result);
+          job.resolve(result);
         } else {
           job.reject(new Error(message.error ?? "OCR failed"));
         }

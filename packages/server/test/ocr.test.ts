@@ -1,16 +1,23 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { makePdf } from "../../ingest/test/fixtures.ts";
 import { Db } from "../src/db.ts";
 import { ServerOcrProvider } from "../src/ocr/provider.ts";
 
+const tempDirs: string[] = [];
+
 function makeProvider(langDir?: string): ServerOcrProvider {
   const dataDir = mkdtempSync(path.join(tmpdir(), "cch-ocr-"));
+  tempDirs.push(dataDir);
   const db = new Db(dataDir);
   return new ServerOcrProvider({ db, dataDir, langDir, langs: "deu+eng", concurrency: 2 });
 }
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 async function isAvailable(provider: ServerOcrProvider): Promise<boolean> {
   const status = await provider.status();
