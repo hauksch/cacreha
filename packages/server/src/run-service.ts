@@ -55,6 +55,25 @@ function now(): string {
 interface PendingQuestion {
   resolve: (reply: string) => void;
   messageId: string;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/** Structural shape of a scripted demo run; see packages/server/src/demo/. */
+export interface DemoAwareExecutor extends RunExecutor {
+  prepareResponses?(responses: unknown[]): void;
+}
+
+export interface DemoScriptEntry {
+  responses: unknown[];
+  askUserReplies: string[];
+}
+
+export interface RunServiceOptions {
+  /** Used only for items whose metadata carries a `demo_script` key. */
+  demoExecutor?: DemoAwareExecutor;
+  demoScripts?: Record<string, DemoScriptEntry>;
+  /** ms before a scripted reply answers `ask_user` (0/undefined = presenter only). */
+  demoAutoAnswerMs?: number;
 }
 
 /**
@@ -67,6 +86,7 @@ export class RunService {
   readonly #config: ConfigService;
   readonly #broadcaster: Broadcaster;
   readonly #executor: RunExecutor;
+  readonly #options: RunServiceOptions;
   readonly #pendingQuestions = new Map<string, PendingQuestion>();
 
   constructor(
@@ -75,12 +95,14 @@ export class RunService {
     config: ConfigService,
     broadcaster: Broadcaster,
     executor: RunExecutor,
+    options: RunServiceOptions = {},
   ) {
     this.#db = db;
     this.#items = items;
     this.#config = config;
     this.#broadcaster = broadcaster;
     this.#executor = executor;
+    this.#options = options;
   }
 
   /** Reply to a pending ask_user question posted into the chat. */
@@ -90,6 +112,8 @@ export class RunService {
     );
     if (!pending) return false;
     const [runId, question] = pending;
+    this.#pendingQuestions.delete(runId);
+    if (question.timer) clearTimeout(question.timer);
     this.#pendingQuestions.delete(runId);
     this.#items.addMessage(itemId, runId, "user", reply, "answer");
     this.#broadcaster(itemId, {
@@ -121,6 +145,17 @@ export class RunService {
     }
   }
 
+  #demoScriptFor(itemId: string): DemoScriptEntry | undefined {
+    if (!this.#options.demoScripts || !this.#options.demoExecutor) return undefined;
+    const row = this.#db.sqlite
+      .prepare("SELECT metadata FROM work_items WHERE id = ?")
+      .get(itemId) as { metadata: string } | undefined;
+    if (!row) return undefined;
+    const key = (JSON.parse(row.metadata) as { demo_script?: string }).demo_script;
+    if (!key) return undefined;
+    return this.#options.demoScripts[key];
+  }
+
   async startRun(itemId: string, userId: string | null): Promise<string | { error: string }> {
     const item = this.#items.getItem(itemId);
     if (!item) return { error: "not found" };
@@ -139,8 +174,17 @@ export class RunService {
     const experiments = this.listExperiments();
     const resolved = resolveVariant(experiments, `${itemId}:${now()}`, item.attachment_types);
 
+    // Demo mode: items whose metadata carries a `demo_script` key run against
+    // the scripted executor instead of the production LLM.
+    const demoScript = this.#demoScriptFor(itemId);
+    const demoExecutor = this.#options.demoExecutor;
+    const executor: RunExecutor = demoScript && demoExecutor ? demoExecutor : this.#executor;
+    if (demoScript && demoExecutor) {
+      demoExecutor.prepareResponses?.(demoScript.responses);
+    }
+
     const runId = `run_${uuid()}`;
-    const model = this.#executor.model();
+    const model = executor.model();
     this.#db.sqlite
       .prepare(
         `INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at)
@@ -151,7 +195,7 @@ export class RunService {
         itemId,
         userId,
         model.id ?? "unknown",
-        this.#executor.thinkingLevel(),
+        executor.thinkingLevel(),
         resolved?.experiment.id ?? null,
         resolved?.variant.key ?? null,
         now(),
@@ -160,7 +204,7 @@ export class RunService {
     this.#broadcaster(itemId, { type: "run_started", item_id: itemId, run_id: runId });
 
     // Execute asynchronously; the HTTP call returns immediately.
-    void this.#execute(runId, item, ingest, rules, resolved?.variant.promptPatch).catch(
+    void this.#execute(runId, item, ingest, rules, resolved?.variant.promptPatch, demoScript).catch(
       (error: unknown) => {
         this.#db.sqlite
           .prepare(
@@ -185,12 +229,17 @@ export class RunService {
     ingest: { bundle: Parameters<typeof runCaseAgent>[0]["bundle"]; metadataSet: string },
     rules: RuleContext,
     promptPatch?: { prepend?: string; append?: string },
+    demoScript?: DemoScriptEntry,
   ): Promise<void> {
+    const executor: RunExecutor =
+      demoScript && this.#options.demoExecutor ? this.#options.demoExecutor : this.#executor;
+    const autoAnswerMs = this.#options.demoAutoAnswerMs ?? 0;
     const itemId = item.id;
     this.#items.setStatus(itemId, "running");
     this.#broadcaster(itemId, { type: "run_running", item_id: itemId, run_id: runId });
 
     const pendingAsk = new Map<string, PendingQuestion>();
+    let askReplyIndex = 0;
     const assistantTexts: string[] = [];
     const onEvent = (event: AgentEvent): void => {
       if (
@@ -219,9 +268,9 @@ export class RunService {
         bundle: ingest.bundle,
         metadataSet: ingest.metadataSet,
         rules,
-        model: this.#executor.model() as never,
-        streamFn: this.#executor.streamFn(),
-        thinkingLevel: this.#executor.thinkingLevel(),
+        model: executor.model() as never,
+        streamFn: executor.streamFn(),
+        thinkingLevel: executor.thinkingLevel(),
         systemPromptPatch: promptPatch,
         callbacks: {
           askUser: (question, options) => {
@@ -240,8 +289,22 @@ export class RunService {
               payload: { message_id: messageId, question, options },
             });
             return new Promise<string>((resolve) => {
-              this.#pendingQuestions.set(runId, { resolve, messageId });
-              pendingAsk.set(runId, { resolve, messageId });
+              const pending: PendingQuestion = { resolve, messageId };
+              if (demoScript) {
+                const replyIndex = askReplyIndex++;
+                const reply = demoScript.askUserReplies[replyIndex] ?? "Bitte fortfahren.";
+                // Auto-answer fallback: the presenter answering first wins.
+                const timer = setTimeout(
+                  () => {
+                    this.answerQuestion(itemId, messageId, reply);
+                  },
+                  autoAnswerMs > 0 ? autoAnswerMs : 600_000,
+                );
+                timer.unref?.();
+                pending.timer = timer;
+              }
+              this.#pendingQuestions.set(runId, pending);
+              pendingAsk.set(runId, pending);
             });
           },
           onSubmission: (iff, ruleResult, accepted) => {
@@ -283,7 +346,10 @@ export class RunService {
         onEvent,
       });
     } finally {
-      for (const [, p] of pendingAsk) p.resolve("(run ended while awaiting reply)");
+      for (const [, p] of pendingAsk) {
+        if (p.timer) clearTimeout(p.timer);
+        p.resolve("(run ended while awaiting reply)");
+      }
       pendingAsk.clear();
     }
 

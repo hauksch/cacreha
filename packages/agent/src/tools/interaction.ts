@@ -55,7 +55,7 @@ export function iffParameterSchema() {
   });
   return obj({
     iff_version: str({ description: 'immer "1.0"' }),
-    work_item_id: str(),
+    work_item_id: opt(str({ description: "wird vom System gesetzt" })),
     cases: arr(
       obj({
         clientno: str({ description: "Mandant („Gläubiger“)" }),

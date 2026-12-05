@@ -1,6 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { api } from "../api.ts";
 import { useAuth } from "../auth.tsx";
+
+interface DemoAccount {
+  name: string;
+  role: string;
+  password: string;
+}
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -8,6 +15,14 @@ export function LoginPage() {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccount[] | null>(null);
+
+  useEffect(() => {
+    api
+      .demoInfo()
+      .then((info) => setDemoAccounts(info.demo && info.accounts ? info.accounts : null))
+      .catch(() => setDemoAccounts(null));
+  }, []);
 
   return (
     <div className="login-box panel">
@@ -41,6 +56,31 @@ export function LoginPage() {
           Anmelden
         </button>
       </form>
+      {demoAccounts && (
+        <div className="panel" style={{ marginTop: 12, marginBottom: 0 }}>
+          <strong>Demo-Zugänge</strong> <span className="badge">DEMO</span>
+          <table className="list">
+            <tbody>
+              {demoAccounts.map((a) => (
+                <tr key={a.name}>
+                  <td>
+                    <button
+                      onClick={() => {
+                        setName(a.name);
+                        setPassword(a.password);
+                      }}
+                    >
+                      {a.name}
+                    </button>
+                  </td>
+                  <td className="kv">{a.role}</td>
+                  <td className="kv">{a.password}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

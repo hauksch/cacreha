@@ -24,6 +24,8 @@ export interface AppServices {
   export: ExportService;
   ws: WsHub;
   configService: ConfigService;
+  /** Present only in demo mode; enables the demo-info route and banner. */
+  demoInfo?: { accounts: Array<{ name: string; role: string; password: string }> };
 }
 
 interface AuthedRequest extends FastifyRequest {
@@ -118,7 +120,13 @@ export async function buildApp(
 
   app.get("/api/v1/auth/me", { preHandler: requireUser() }, async (request: AuthedRequest) => ({
     user: request.user,
+    demo: services.demoInfo !== undefined,
   }));
+
+  app.get("/api/v1/demo/info", async () => {
+    if (!services.demoInfo) return { demo: false };
+    return { demo: true, accounts: services.demoInfo.accounts };
+  });
 
   // ---- intake ---------------------------------------------------------------
   app.post(
@@ -308,7 +316,7 @@ export async function buildApp(
     async (request: AuthedRequest) => {
       return services.db.sqlite
         .prepare(
-          "SELECT id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at",
+          "SELECT id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at, rowid",
         )
         .all((request.params as { id: string }).id);
     },

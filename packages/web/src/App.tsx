@@ -7,7 +7,7 @@ import { LoginPage } from "./pages/Login.tsx";
 import { WorklistPage } from "./pages/Worklist.tsx";
 
 export function App() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, demo, logout } = useAuth();
   const navigate = useNavigate();
 
   if (loading) return <div className="center">lädt…</div>;
@@ -24,6 +24,11 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <strong>casecreationharness</strong>
+        {demo && (
+          <span className="badge" style={{ color: "var(--danger)" }}>
+            DEMO — Daten werden bei Neustart zurückgesetzt
+          </span>
+        )}
         <span className="spacer" />
         <span className="muted">
           {user.name} · {user.role}

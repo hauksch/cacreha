@@ -84,7 +84,12 @@ export const api = {
   login: (name: string, password: string) =>
     request<{ user: User }>("POST", "/api/v1/auth/login", { name, password }),
   logout: () => request<{ ok: true }>("POST", "/api/v1/auth/logout", {}),
-  me: () => request<{ user: User }>("GET", "/api/v1/auth/me"),
+  me: () => request<{ user: User; demo: boolean }>("GET", "/api/v1/auth/me"),
+  demoInfo: () =>
+    request<{ demo: boolean; accounts?: Array<{ name: string; role: string; password: string }> }>(
+      "GET",
+      "/api/v1/demo/info",
+    ),
   users: () => request<User[]>("GET", "/api/v1/users"),
   createUser: (name: string, role: string, password: string) =>
     request<User>("POST", "/api/v1/users", { name, role, password }),

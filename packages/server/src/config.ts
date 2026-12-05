@@ -17,6 +17,10 @@ export interface ServerConfig {
   /** Dev convenience: create a default admin if the users table is empty. */
   adminPassword: string | undefined;
   webDistDir: string | undefined;
+  /** Demo mode: seeded, scripted, offline presentation instance. */
+  demo: boolean;
+  /** Demo: ms before a scripted reply answers an `ask_user` (0 = presenter only). */
+  demoAutoAnswerMs: number;
 }
 
 function num(name: string, fallback: number): number {
@@ -40,5 +44,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     thinkingLevel: env.CCH_THINKING ?? "medium",
     adminPassword: env.CCH_ADMIN_PASSWORD,
     webDistDir: env.CCH_WEB_DIST,
+    demo: env.CCH_DEMO === "1" || env.CCH_DEMO === "true",
+    demoAutoAnswerMs: num("CCH_DEMO_AUTOANSWER_MS", 15_000),
   };
 }

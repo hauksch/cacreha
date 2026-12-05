@@ -17,7 +17,8 @@
     "check:write": "biome check --write .",
     "contracts:generate": "npm run contracts:generate -w @cch/domain",
     "dev:server": "tsx packages/server/src/index.ts",
-    "dev:web": "npm run dev -w @cch/web"
+    "dev:web": "npm run dev -w @cch/web",
+    "demo": "tsx packages/server/src/demo/index.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",

@@ -4,6 +4,7 @@ import { api, type User } from "./api.ts";
 interface AuthState {
   user: User | null;
   loading: boolean;
+  demo: boolean;
   login: (name: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -11,6 +12,7 @@ interface AuthState {
 const AuthContext = createContext<AuthState>({
   user: null,
   loading: true,
+  demo: false,
   login: async () => {},
   logout: async () => {},
 });
@@ -18,11 +20,15 @@ const AuthContext = createContext<AuthState>({
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [demo, setDemo] = useState(false);
 
   useEffect(() => {
     api
       .me()
-      .then((r) => setUser(r.user))
+      .then((r) => {
+        setUser(r.user);
+        setDemo(r.demo);
+      })
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, []);
@@ -32,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         loading,
+        demo,
         login: async (name, password) => {
           const result = await api.login(name, password);
           setUser(result.user);
