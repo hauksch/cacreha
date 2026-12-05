@@ -34,6 +34,34 @@ function now(): string {
   return new Date().toISOString();
 }
 
+/** Proper content types so the file-review endpoints can serve inline views. */
+function mimeFor(type: string, data: Buffer): string {
+  switch (type) {
+    case "pdf":
+      return "application/pdf";
+    case "image":
+      return data[0] === 0x89 ? "image/png" : "image/jpeg";
+    case "csv":
+      return "text/csv; charset=utf-8";
+    case "xml":
+      return "text/xml; charset=utf-8";
+    case "json":
+      return "application/json";
+    case "txt":
+      return "text/plain; charset=utf-8";
+    case "eml":
+      return "message/rfc822";
+    case "msg":
+      return "application/vnd.ms-outlook";
+    case "xlsx":
+      return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    case "zip":
+      return "application/zip";
+    default:
+      return "application/octet-stream";
+  }
+}
+
 /** 1 → A, 26 → Z, 27 → AA (bijective base-26, uppercase). */
 function toLetters(n: number): string {
   let remaining = n;
@@ -116,27 +144,15 @@ export class ItemService {
         now(),
       );
 
-    for (const source of input.sources) {
-      const sha = (await import("node:crypto"))
-        .createHash("sha256")
-        .update(source.data)
-        .digest("hex");
-      this.#store.addFile({
-        itemId,
-        filename: source.filename,
-        mime: "application/octet-stream",
-        sha256: sha,
-        data: source.data,
-        kind: "source",
-      });
-    }
-
+    // Only the extracted document tree is stored. The root doc carries the
+    // original filename and bytes, so separate 'source' rows would duplicate
+    // every original on disk.
     const bundle: StBundle = await ingestFiles(input.sources);
     for (const doc of bundle.docs) {
       this.#store.addFile({
         itemId,
         filename: doc.filename,
-        mime: `application/x-${doc.type}`,
+        mime: mimeFor(doc.type, doc.raw),
         sha256: doc.sha256,
         data: doc.raw,
         kind: "extracted",

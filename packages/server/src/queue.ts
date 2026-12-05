@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Db } from "./db.ts";
 import type { ItemService } from "./item-service.ts";
 import type { RunService } from "./run-service.ts";
@@ -5,8 +6,6 @@ import type { RunService } from "./run-service.ts";
 function uuid(): string {
   return randomUUID().replaceAll("-", "");
 }
-
-import { randomUUID } from "node:crypto";
 
 function now(): string {
   return new Date().toISOString();
@@ -72,18 +71,7 @@ export class QueueService {
     try {
       const started = await this.#runs.startRun(payload.itemId, payload.userId);
       if (typeof started !== "string") throw new Error(started.error);
-      // Wait for the run to reach a terminal-ish state by polling the item.
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 500));
-        const item = this.#items.getItem(payload.itemId);
-        const run = this.#runs.runById(started);
-        if (!item || !run) break;
-        if (["running", "queued"].includes(item.status)) continue;
-        // ask_user holds the run open while status is awaiting_user with an
-        // unfinished run; poll until the run itself finishes.
-        if (run.status === "running") continue;
-        break;
-      }
+      await this.#runs.runCompletion(started);
       this.#db.sqlite
         .prepare("UPDATE queue_jobs SET status = 'done', finished_at = ? WHERE id = ?")
         .run(now(), jobId);

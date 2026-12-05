@@ -1,6 +1,6 @@
+import { decodeText } from "@cch/ingest";
 import ExcelJS from "exceljs";
 import Papa from "papaparse";
-import { decodeText } from "./common.ts";
 
 export interface GridData {
   columns: string[];

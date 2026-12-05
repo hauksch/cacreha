@@ -1,0 +1,119 @@
+import type { OcrProvider } from "@cch/agent";
+import { AuthService } from "./auth.ts";
+import { ClientService } from "./client-service.ts";
+import type { ServerConfig } from "./config.ts";
+import { ConfigService } from "./config-service.ts";
+import { Db } from "./db.ts";
+import { ExportService } from "./export-service.ts";
+import { ItemService } from "./item-service.ts";
+import { ServerOcrProvider } from "./ocr/provider.ts";
+import { QueueService } from "./queue.ts";
+import { ReportingService } from "./reporting-service.ts";
+import { RetentionService } from "./retention-service.ts";
+import type {
+  Broadcaster,
+  DemoAwareExecutor,
+  DemoScriptEntry,
+  RunExecutor,
+  RunServiceOptions,
+} from "./run-service.ts";
+import { RunService } from "./run-service.ts";
+import { FileStore } from "./storage.ts";
+import { WsHub } from "./ws.ts";
+
+export interface AppServices {
+  db: Db;
+  auth: AuthService;
+  items: ItemService;
+  runs: RunService;
+  queue: QueueService;
+  export: ExportService;
+  ws: WsHub;
+  configService: ConfigService;
+  store: FileStore;
+  clients: ClientService;
+  reporting: ReportingService;
+  retention: RetentionService;
+  ocr: OcrProvider | undefined;
+  /** Present only in demo mode; enables the demo-info route and banner. */
+  demoInfo?: { accounts: Array<{ name: string; role: string; password: string }> };
+}
+
+export interface CreateAppServicesOptions {
+  /** Production executor (real LLM). Required unless demo covers every run. */
+  runExecutor: RunExecutor;
+  /** Demo mode: scripted executors + no OCR provider. */
+  demo?: boolean;
+  demoExecutor?: DemoAwareExecutor;
+  demoScripts?: Record<string, DemoScriptEntry>;
+  demoAutoAnswerMs?: number;
+  demoInfo?: AppServices["demoInfo"];
+  /** Broadcaster override (tests); defaults to the WsHub. */
+  broadcaster?: Broadcaster;
+}
+
+export interface AppBootstrap {
+  services: AppServices;
+  db: Db;
+  store: FileStore;
+  runs: RunService;
+  queue: QueueService;
+}
+
+/**
+ * Single construction point for the service graph — used by the production
+ * entrypoint, the demo entrypoint and tests alike.
+ */
+export function createAppServices(
+  config: ServerConfig,
+  opts: CreateAppServicesOptions,
+): AppBootstrap {
+  const db = new Db(config.dataDir);
+  const store = new FileStore(config.dataDir, db);
+  const configService = new ConfigService(db);
+  const auth = new AuthService(db);
+  const items = new ItemService(db, store);
+  const ws = new WsHub();
+  const clients = new ClientService(db);
+  const reporting = new ReportingService(db);
+  const retention = new RetentionService(db, store, items);
+
+  const broadcaster: Broadcaster =
+    opts.broadcaster ?? ((itemId, envelope) => ws.broadcast(itemId, envelope));
+  const ocr: OcrProvider | undefined = opts.demo
+    ? undefined // demo stays scripted: the scan scenario demonstrates ask_user
+    : new ServerOcrProvider({
+        db,
+        dataDir: config.dataDir,
+        langs: config.ocrLangs,
+        concurrency: config.ocrConcurrency,
+      });
+
+  const runs = new RunService(db, items, configService, broadcaster, opts.runExecutor, {
+    ocr,
+    demoExecutor: opts.demoExecutor,
+    demoScripts: opts.demoScripts,
+    demoAutoAnswerMs: opts.demoAutoAnswerMs,
+  });
+  const queue = new QueueService(db, items, runs);
+  const exporter = new ExportService(db, items);
+
+  const services: AppServices = {
+    db,
+    auth,
+    items,
+    runs,
+    queue,
+    export: exporter,
+    ws,
+    configService,
+    store,
+    clients,
+    reporting,
+    retention,
+    ocr,
+    demoInfo: opts.demoInfo,
+  };
+
+  return { services, db, store, runs, queue };
+}

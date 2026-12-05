@@ -7,7 +7,7 @@ import {
   runCaseAgent,
 } from "@cch/agent";
 import { defaultRuleContext, type RuleContext } from "@cch/domain";
-import type { AgentEvent, AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import type { AgentEvent, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai";
 import type { ConfigService } from "./config-service.ts";
@@ -96,6 +96,7 @@ export class RunService {
   readonly #executor: RunExecutor;
   readonly #options: RunServiceOptions;
   readonly #pendingQuestions = new Map<string, PendingQuestion>();
+  readonly #completionWaiters = new Map<string, () => void>();
 
   constructor(
     db: Db,
@@ -226,6 +227,11 @@ export class RunService {
         )
         .run(now(), String(error), runId);
       this.#items.setStatus(itemId, "failed");
+      const waiter = this.#completionWaiters.get(runId);
+      if (waiter) {
+        this.#completionWaiters.delete(runId);
+        waiter();
+      }
       this.#broadcaster(itemId, {
         type: "run_failed",
         item_id: itemId,
@@ -396,6 +402,18 @@ export class RunService {
       run_id: runId,
       payload: { status: result.status, usage: result.usage },
     });
+    const waiter = this.#completionWaiters.get(runId);
+    if (waiter) {
+      this.#completionWaiters.delete(runId);
+      waiter();
+    }
+  }
+
+  /** Resolves when the given run finishes (accepted/awaiting_user/failed). */
+  runCompletion(runId: string): Promise<void> {
+    const run = this.runById(runId);
+    if (run && run.status !== "running") return Promise.resolve();
+    return new Promise((resolve) => this.#completionWaiters.set(runId, resolve));
   }
 
   runById(runId: string):
@@ -444,5 +462,3 @@ export class RunService {
     }
   }
 }
-
-export type { AgentMessage };

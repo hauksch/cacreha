@@ -93,14 +93,3 @@ export function renderSt(doc: StDoc): string {
   lines.push(`======================================================`);
   return lines.join("\n");
 }
-
-/** Compact, PII-light manifest row for tables and logs. */
-export function manifestRow(entry: ManifestEntry): string {
-  const status = entry.detail ? `${entry.status} (${entry.detail})` : entry.status;
-  return `| ${entry.docId} | ${entry.filename} | ${entry.type} | ${entry.size} | ${status} |`;
-}
-
-export function summarizeBundle(bundle: StBundle): string {
-  const lines = bundle.manifest.map(manifestRow);
-  return `| docId | file | type | size | status |\n${lines.join("\n")}`;
-}

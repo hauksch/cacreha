@@ -91,7 +91,6 @@ export function askUserTool(callbacks: RunCallbacks): AgentTool<typeof askUserPa
         details: {},
       });
       const reply = await callbacks.askUser(params.question, params.options);
-      void signal;
       return {
         content: [{ type: "text", text: `Antwort des Benutzers: ${reply}` }],
         details: { asked: params.question, reply },

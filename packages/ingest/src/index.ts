@@ -15,7 +15,6 @@ export { extractTxt } from "./extract/txt.ts";
 export { extractXlsx } from "./extract/xlsx.ts";
 export { extractXml } from "./extract/xml.ts";
 export { extractZip, isXlsxContainer, listZipMembers } from "./extract/zip.ts";
-export { buildGrid, type GridData } from "./grid.ts";
 export * from "./ingest.ts";
 export * from "./metadata.ts";
 export * from "./types.ts";

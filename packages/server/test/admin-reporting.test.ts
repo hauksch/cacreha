@@ -4,18 +4,8 @@ import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AppServices, buildApp } from "../src/app.ts";
-import { AuthService } from "../src/auth.ts";
-import { ClientService } from "../src/client-service.ts";
 import { loadConfig } from "../src/config.ts";
-import { ConfigService } from "../src/config-service.ts";
-import { Db } from "../src/db.ts";
-import { ExportService } from "../src/export-service.ts";
-import { ItemService } from "../src/item-service.ts";
-import { QueueService } from "../src/queue.ts";
-import { ReportingService } from "../src/reporting-service.ts";
-import { RunService } from "../src/run-service.ts";
-import { FileStore } from "../src/storage.ts";
-import { WsHub } from "../src/ws.ts";
+import { createAppServices } from "../src/services.ts";
 
 let app: FastifyInstance;
 let services: AppServices;
@@ -37,42 +27,24 @@ function authed(cookie: string): Record<string, string> {
 
 beforeEach(async () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), "cch-admin-test-"));
-  const db = new Db(dataDir);
-  const store = new FileStore(dataDir, db);
-  const configService = new ConfigService(db);
-  const auth = new AuthService(db);
-  const items = new ItemService(db, store);
-  const ws = new WsHub();
-  const runs = new RunService(db, items, configService, () => {}, {
-    model: () => {
-      throw new Error("no llm");
+  const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
+  const bootstrap = createAppServices(config, {
+    runExecutor: {
+      model: () => {
+        throw new Error("no llm");
+      },
+      streamFn: () => {
+        throw new Error("no llm");
+      },
+      thinkingLevel: () => "medium",
     },
-    streamFn: () => {
-      throw new Error("no llm");
-    },
-    thinkingLevel: () => "medium",
+    broadcaster: () => {},
   });
-  const queue = new QueueService(db, items, runs);
-  const exporter = new ExportService(db, items);
-  const clients = new ClientService(db);
-  const reporting = new ReportingService(db);
-  services = {
-    db,
-    auth,
-    items,
-    runs,
-    queue,
-    export: exporter,
-    ws,
-    configService,
-    store,
-    clients,
-    reporting,
-  };
-  app = await buildApp(services, { ...loadConfig({}), dataDir, webDistDir: undefined });
+  services = bootstrap.services;
+  app = await buildApp(services, config);
 
-  auth.createUser("admin", "admin", "admin-pass");
-  auth.createUser("mailer", "system");
+  services.auth.createUser("admin", "admin", "admin-pass");
+  services.auth.createUser("mailer", "system");
 });
 
 afterEach(async () => {
@@ -226,7 +198,12 @@ describe("config and experiment status", () => {
 });
 
 describe("reporting", () => {
-  function seedScenarioRun(db: Db, variant: string, accepted: boolean, hoursAgo: number): void {
+  function seedScenarioRun(
+    db: import("../src/db.ts").Db,
+    variant: string,
+    accepted: boolean,
+    hoursAgo: number,
+  ): void {
     const runId = `run_${crypto.randomUUID().replaceAll("-", "")}`;
     db.sqlite
       .prepare(
@@ -315,10 +292,15 @@ describe("reporting", () => {
     });
     const overviewBody = overview.json() as {
       totals: { runs: number };
-      daily: unknown[];
+      daily: Array<{ runs: number; accepted: number }>;
       byModel: Array<{ model: string; runs: number }>;
     };
     expect(overviewBody.totals.runs).toBe(16);
+    // Regression: daily buckets must not double-count rows.
+    const dailyRuns = overviewBody.daily.reduce((sum, d) => sum + d.runs, 0);
+    expect(dailyRuns).toBe(16);
+    const dailyAccepted = overviewBody.daily.reduce((sum, d) => sum + d.accepted, 0);
+    expect(dailyAccepted).toBe(8);
     expect(overviewBody.daily.length).toBeGreaterThan(0);
     expect(overviewBody.byModel[0]?.model).toBe("demo-agent");
   });

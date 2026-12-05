@@ -10,25 +10,17 @@ import {
 } from "@earendil-works/pi-ai";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { validIffDocument } from "../../domain/test/iff-fixture.ts";
 import { type AppServices, buildApp } from "../src/app.ts";
-import { AuthService } from "../src/auth.ts";
-import { ClientService } from "../src/client-service.ts";
 import { loadConfig } from "../src/config.ts";
-import { ConfigService } from "../src/config-service.ts";
-import { Db } from "../src/db.ts";
-import { ExportService } from "../src/export-service.ts";
-import { ItemService } from "../src/item-service.ts";
-import { QueueService } from "../src/queue.ts";
-import { ReportingService } from "../src/reporting-service.ts";
-import { type RunExecutor, RunService } from "../src/run-service.ts";
-import { FileStore } from "../src/storage.ts";
-import { WsHub } from "../src/ws.ts";
+import { RetentionService } from "../src/retention-service.ts";
+import type { RunExecutor } from "../src/run-service.ts";
+import { createAppServices } from "../src/services.ts";
 
 let faux: ReturnType<typeof fauxProvider>;
 let models: ReturnType<typeof createModels>;
 let app: FastifyInstance;
-let services: AppServices;
-let dataDir: string;
+let services: import("../src/services.ts").AppServices;
 let adminCookie: string;
 let clerkCookie: string;
 let clerk2Cookie: string;
@@ -49,67 +41,31 @@ function authed(cookie: string): Record<string, string> {
   return { cookie: `cch_session=${cookie}`, ...csrf };
 }
 
-const VALID_IFF = {
-  iff_version: "1.0",
-  work_item_id: "",
-  cases: [
-    {
-      clientno: "4711",
-      existing_case_number: null,
-      debtors: [
-        {
-          name: { first_name: "Max", name1: "Mustermann", name2: "", name3: "" },
-          persontype: 1,
-          legalform: "",
-          address: { street: "Musterweg 1", zip: "12345", city: "Musterstadt", country: "DE" },
-        },
-      ],
-      events: [{ code: "H05", amount: 1200, date: "2026-03-01", voucher_no: "RE-1" }],
-    },
-  ],
-};
+function validIff(): import("../../domain/src/iff.ts").Iff {
+  return validIffDocument("");
+}
 
 beforeEach(async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "cch-lifecycle-test-"));
+  const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
+
   faux = fauxProvider({ models: [{ id: "case-agent-mock" }] });
   models = createModels();
   models.setProvider(faux.provider);
-  dataDir = mkdtempSync(path.join(tmpdir(), "cch-test-"));
-  const db = new Db(dataDir);
-  const store = new FileStore(dataDir, db);
-  const configService = new ConfigService(db);
-  const auth = new AuthService(db);
-  const items = new ItemService(db, store);
-  const ws = new WsHub();
   const executor: RunExecutor = {
     model: () => faux.getModel() as never,
     streamFn: () => models.streamSimple.bind(models) as unknown as never,
     thinkingLevel: () => "medium",
   };
-  const runs = new RunService(db, items, configService, () => {}, executor);
-  const queue = new QueueService(db, items, runs);
-  const exporter = new ExportService(db, items);
-  const clients = new ClientService(db);
-  const reporting = new ReportingService(db);
-  services = {
-    db,
-    auth,
-    items,
-    runs,
-    queue,
-    export: exporter,
-    ws,
-    configService,
-    store,
-    clients,
-    reporting,
-  };
-  const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
+
+  const bootstrap = createAppServices(config, { runExecutor: executor, broadcaster: () => {} });
+  services = bootstrap.services;
   app = await buildApp(services, config);
 
-  auth.createUser("admin", "admin", "admin-pass");
-  auth.createUser("anna", "clerk", "anna-pass");
-  auth.createUser("ben", "clerk", "ben-pass");
-  auth.createUser("lea", "teamleader", "lea-pass");
+  services.auth.createUser("admin", "admin", "admin-pass");
+  services.auth.createUser("anna", "clerk", "anna-pass");
+  services.auth.createUser("ben", "clerk", "ben-pass");
+  services.auth.createUser("lea", "teamleader", "lea-pass");
   adminCookie = await login("admin", "admin-pass");
   clerkCookie = await login("anna", "anna-pass");
   clerk2Cookie = await login("ben", "ben-pass");
@@ -149,7 +105,7 @@ async function createEmlItem(cookie: string): Promise<string> {
 }
 
 function scriptedRunScript(itemId: string) {
-  const iff = structuredClone(VALID_IFF);
+  const iff = validIff();
   iff.work_item_id = itemId;
   return [
     fauxAssistantMessage([fauxToolCall("search_text", { query: "4711" })], {
@@ -395,7 +351,7 @@ describe("run → sign-off → export lifecycle", () => {
 
   it("ask_user pauses the run and the answer continues it", async () => {
     const itemId = await createEmlItem(clerkCookie);
-    const iff = structuredClone(VALID_IFF);
+    const iff = validIff();
     iff.work_item_id = itemId;
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall("ask_user", { question: "Welche Kostenart?" })], {
@@ -582,10 +538,76 @@ describe("file review endpoints", () => {
   });
 });
 
+describe("retention purge", () => {
+  it("purges PII of finished items and clears orphaned OCR cache entries", async () => {
+    const itemId = await createEmlItem(clerkCookie);
+    const now = new Date();
+    services.items.setStatus(itemId, "exported");
+    services.db.sqlite
+      .prepare("UPDATE work_items SET completed_at = ? WHERE id = ?")
+      .run(new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString(), itemId);
+
+    const fileRow = services.db.sqlite
+      .prepare("SELECT sha256 FROM files WHERE work_item_id = ? LIMIT 1")
+      .get(itemId) as { sha256: string };
+    const insert = services.db.sqlite.prepare(
+      "INSERT INTO ocr_results (sha256, page, langs, text, confidence, created_at) VALUES (?, ?, 'deu+eng', ?, 90, ?)",
+    );
+    insert.run(fileRow.sha256, 1, "erkannter Text mit PII", now.toISOString());
+    insert.run("live-sha", 1, "Text eines lebenden Dokuments", now.toISOString());
+    services.db.sqlite
+      .prepare(
+        "INSERT INTO work_items (id, title, status, source, created_at, updated_at, metadata, attachment_types) VALUES ('other-item', 'Lebendes Dokument', 'preparsed', 'upload', ?, ?, '{}', '[]')",
+      )
+      .run(now.toISOString(), now.toISOString());
+    services.db.sqlite
+      .prepare(
+        "INSERT INTO files (id, work_item_id, parent_file_id, filename, mime, size, sha256, storage_key, kind, doc_id, status) VALUES ('live-file', 'other-item', NULL, 'live.pdf', 'application/pdf', 1, 'live-sha', NULL, 'extracted', NULL, 'stored')",
+      )
+      .run();
+
+    const retention = new RetentionService(services.db, services.store, services.items);
+    const purged = retention.purgeExpired(14, now);
+
+    expect(purged).toContain(itemId);
+    expect(
+      services.db.sqlite
+        .prepare("SELECT COUNT(*) AS n FROM files WHERE work_item_id = ?")
+        .get(itemId)?.n,
+    ).toBe(0);
+    expect(
+      services.db.sqlite
+        .prepare("SELECT COUNT(*) AS n FROM messages WHERE work_item_id = ?")
+        .get(itemId)?.n,
+    ).toBe(0);
+    expect(
+      (
+        services.db.sqlite
+          .prepare("SELECT iff_json FROM iff_submissions WHERE work_item_id = ?")
+          .all(itemId) as Array<{ iff_json: string }>
+      ).every((s) => s.iff_json === "{}"),
+    ).toBe(true);
+    expect(
+      services.db.sqlite
+        .prepare("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = ?")
+        .get(fileRow.sha256)?.n,
+    ).toBe(0);
+    expect(
+      services.db.sqlite.prepare("SELECT purged_at FROM work_items WHERE id = ?").get(itemId)
+        ?.purged_at,
+    ).not.toBeNull();
+    expect(
+      services.db.sqlite
+        .prepare("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = 'live-sha'")
+        .get()?.n,
+    ).toBe(1);
+  });
+});
+
 describe("monitoring aggregates", () => {
   it("aggregates PII-free usage and violation stats", async () => {
     const itemId = await createEmlItem(clerkCookie);
-    const iff = structuredClone(VALID_IFF);
+    const iff = validIff();
     iff.work_item_id = itemId;
     const bad = structuredClone(iff);
     bad.cases[0]!.debtors[0]!.persontype = 0;

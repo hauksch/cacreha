@@ -1,25 +1,15 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createModels, fauxProvider } from "@earendil-works/pi-ai";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AppServices, buildApp } from "../src/app.ts";
-import { AuthService } from "../src/auth.ts";
-import { ClientService } from "../src/client-service.ts";
 import { loadConfig } from "../src/config.ts";
-import { ConfigService } from "../src/config-service.ts";
-import { Db } from "../src/db.ts";
 import { DemoExecutor } from "../src/demo/demo-executor.ts";
 import { buildDemoScripts } from "../src/demo/scripts.ts";
 import { DEMO_ACCOUNTS, seedDemo } from "../src/demo/seed.ts";
-import { ExportService } from "../src/export-service.ts";
-import { ItemService } from "../src/item-service.ts";
-import { QueueService } from "../src/queue.ts";
-import { ReportingService } from "../src/reporting-service.ts";
-import { type RunExecutor, RunService } from "../src/run-service.ts";
-import { FileStore } from "../src/storage.ts";
-import { WsHub } from "../src/ws.ts";
+import type { RunExecutor } from "../src/run-service.ts";
+import { createAppServices } from "../src/services.ts";
 
 let app: FastifyInstance;
 let services: AppServices;
@@ -48,49 +38,6 @@ async function waitForStatus(itemId: string, status: string, timeoutMs = 30_000)
 
 beforeEach(async () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), "cch-demo-test-"));
-  const db = new Db(dataDir);
-  const store = new FileStore(dataDir, db);
-  const configService = new ConfigService(db);
-  const auth = new AuthService(db);
-  const items = new ItemService(db, store);
-  const ws = new WsHub();
-
-  const demoExecutor = new DemoExecutor();
-  const demoScripts = buildDemoScripts();
-  const executor: RunExecutor = {
-    model: () => {
-      throw new Error("demo only");
-    },
-    streamFn: () => {
-      throw new Error("demo only");
-    },
-    thinkingLevel: () => "medium",
-  };
-  const runs = new RunService(db, items, configService, () => {}, executor, {
-    demoExecutor,
-    demoScripts,
-    demoAutoAnswerMs: 400,
-  });
-  const queue = new QueueService(db, items, runs);
-  const exporter = new ExportService(db, items);
-  const clients = new ClientService(db);
-  const reporting = new ReportingService(db);
-  services = {
-    db,
-    auth,
-    items,
-    runs,
-    queue,
-    export: exporter,
-    ws,
-    configService,
-    store,
-    clients,
-    reporting,
-    demoInfo: {
-      accounts: DEMO_ACCOUNTS.map(({ name, role, password }) => ({ name, role, password })),
-    },
-  };
   const config = {
     ...loadConfig({}),
     dataDir,
@@ -98,9 +45,29 @@ beforeEach(async () => {
     demoAutoAnswerMs: 400,
     webDistDir: undefined,
   };
+  const bootstrap = createAppServices(config, {
+    runExecutor: {
+      model: () => {
+        throw new Error("demo only");
+      },
+      streamFn: () => {
+        throw new Error("demo only");
+      },
+      thinkingLevel: () => "medium",
+    },
+    demo: true,
+    demoExecutor: new DemoExecutor(),
+    demoScripts: buildDemoScripts(),
+    demoAutoAnswerMs: 400,
+    demoInfo: {
+      accounts: DEMO_ACCOUNTS.map(({ name, role, password }) => ({ name, role, password })),
+    },
+    broadcaster: () => {},
+  });
+  services = bootstrap.services;
   app = await buildApp(services, config);
 
-  const seeded = await seedDemo(db, auth, items);
+  const seeded = await seedDemo(services.db, services.auth, services.items);
   itemIds = seeded.itemIds;
 });
 

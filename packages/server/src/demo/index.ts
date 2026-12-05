@@ -1,19 +1,9 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type AppServices, buildApp } from "../app.ts";
-import { AuthService } from "../auth.ts";
-import { ClientService } from "../client-service.ts";
+import { buildApp } from "../app.ts";
 import { loadConfig } from "../config.ts";
-import { ConfigService } from "../config-service.ts";
-import { Db } from "../db.ts";
-import { ExportService } from "../export-service.ts";
-import { ItemService } from "../item-service.ts";
-import { QueueService } from "../queue.ts";
-import { ReportingService } from "../reporting-service.ts";
-import { RunService } from "../run-service.ts";
-import { FileStore } from "../storage.ts";
-import { WsHub } from "../ws.ts";
+import { createAppServices } from "../services.ts";
 import { DemoExecutor } from "./demo-executor.ts";
 import { buildDemoScripts } from "./scripts.ts";
 import { DEMO_ACCOUNTS, seedDemo } from "./seed.ts";
@@ -52,7 +42,7 @@ async function main(): Promise<void> {
   // Serve the built SPA unless overridden; a demo without UI is pointless, so
   // fail loudly with the fix instead of 404ing every route.
   const webDistDir = process.env.CCH_WEB_DIST ?? path.join(repoRoot, "packages", "web", "dist");
-  if (!existsSync(path.join(webDistDir, "index.html"))) {
+  if (!existsSync(webDistDir)) {
     console.error(`Web-Frontend nicht gefunden unter ${webDistDir}`);
     console.error("Bitte zuerst `npm run build` im Repository-Root ausführen.");
     process.exit(1);
@@ -64,22 +54,10 @@ async function main(): Promise<void> {
     demo: true,
     demoAutoAnswerMs: Number(process.env.CCH_DEMO_AUTOANSWER_MS ?? 15_000),
   };
-  const db = new Db(dataDir);
-  const store = new FileStore(dataDir, db);
-  const configService = new ConfigService(db);
-  const auth = new AuthService(db);
-  const items = new ItemService(db, store);
-  const ws = new WsHub();
 
-  const demoExecutor = new DemoExecutor();
-  const demoScripts = buildDemoScripts();
-  const runs = new RunService(
-    db,
-    items,
-    configService,
-    (itemId, envelope) => ws.broadcast(itemId, envelope),
+  const { services, queue } = createAppServices(config, {
     // Production executor: absent in demo — scripted items are the only runs.
-    {
+    runExecutor: {
       model: () => {
         throw new Error("demo mode: nur skriptierte Vorgänge ausführen");
       },
@@ -88,31 +66,17 @@ async function main(): Promise<void> {
       },
       thinkingLevel: () => "medium",
     },
-    { demoExecutor, demoScripts, demoAutoAnswerMs: config.demoAutoAnswerMs },
-  );
-  const queue = new QueueService(db, items, runs);
-  const exporter = new ExportService(db, items);
-  const clients = new ClientService(db);
-  const reporting = new ReportingService(db);
-
-  await seedDemo(db, auth, items);
-
-  const services: AppServices = {
-    db,
-    auth,
-    items,
-    runs,
-    queue,
-    export: exporter,
-    ws,
-    configService,
-    store,
-    clients,
-    reporting,
+    demo: true,
+    demoExecutor: new DemoExecutor(),
+    demoScripts: buildDemoScripts(),
+    demoAutoAnswerMs: config.demoAutoAnswerMs,
     demoInfo: {
       accounts: DEMO_ACCOUNTS.map(({ name, role, password }) => ({ name, role, password })),
     },
-  };
+  });
+
+  await seedDemo(services.db, services.auth, services.items);
+
   const app = await buildApp(services, { ...config, webDistDir });
   queue.startWorker(config.queueConcurrency);
   await app.listen({ port: config.port, host: config.host });

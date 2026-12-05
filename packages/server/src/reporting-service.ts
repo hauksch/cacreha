@@ -343,47 +343,29 @@ export class ReportingService {
     let cost = 0;
     let accepted = 0;
 
-    for (const row of rows) {
+    const bucket = () => ({ runs: 0, input: 0, output: 0, cost: 0, accepted: 0 });
+    const bump = (
+      bucket: { runs: number; input: number; output: number; cost: number; accepted: number },
+      row: RunRow,
+    ): void => {
       const usage = usageOf(row);
+      bucket.runs += 1;
+      bucket.input += usage.input;
+      bucket.output += usage.output;
+      bucket.cost += usage.cost;
+      if (row.status === "accepted") bucket.accepted += 1;
+    };
+
+    for (const row of rows) {
       const date = row.started_at.slice(0, 10);
-      for (const bucket of [
-        daily.get(date) ?? { runs: 0, input: 0, output: 0, cost: 0, accepted: 0 },
-        byModel.get(row.model) ?? { runs: 0, input: 0, output: 0, cost: 0, accepted: 0 },
-      ]) {
-        bucket.runs++;
-        bucket.input += usage.input;
-        bucket.output += usage.output;
-        bucket.cost += usage.cost;
-        if (row.status === "accepted") bucket.accepted++;
-      }
-      const dayBucket = daily.get(date) ?? { runs: 0, input: 0, output: 0, cost: 0, accepted: 0 };
-      const modelBucket = byModel.get(row.model) ?? {
-        runs: 0,
-        input: 0,
-        output: 0,
-        cost: 0,
-        accepted: 0,
-      };
-      Object.assign(dayBucket, {
-        runs: dayBucket.runs + 1,
-        input: dayBucket.input + usage.input,
-        output: dayBucket.output + usage.output,
-        cost: dayBucket.cost + usage.cost,
-        accepted: dayBucket.accepted + (row.status === "accepted" ? 1 : 0),
-      });
-      Object.assign(modelBucket, {
-        runs: modelBucket.runs + 1,
-        input: modelBucket.input + usage.input,
-        output: modelBucket.output + usage.output,
-        cost: modelBucket.cost + usage.cost,
-        accepted: modelBucket.accepted + (row.status === "accepted" ? 1 : 0),
-      });
-      daily.set(date, dayBucket);
-      byModel.set(row.model, modelBucket);
-      input += usage.input;
-      output += usage.output;
-      cost += usage.cost;
-      if (row.status === "accepted") accepted++;
+      if (!daily.has(date)) daily.set(date, bucket());
+      bump(daily.get(date)!, row);
+      if (!byModel.has(row.model)) byModel.set(row.model, bucket());
+      bump(byModel.get(row.model)!, row);
+      input += usageOf(row).input;
+      output += usageOf(row).output;
+      cost += usageOf(row).cost;
+      if (row.status === "accepted") accepted += 1;
     }
 
     const toModelRow = ([model, b]: [

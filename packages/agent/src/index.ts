@@ -1,5 +1,4 @@
 export * from "./ab.ts";
-export { createTesseractOcrProvider, type TesseractOcrOptions } from "./ocr-tesseract.ts";
 export * from "./prompt.ts";
 export * from "./run.ts";
 export {

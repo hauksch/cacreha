@@ -56,12 +56,10 @@ export function resolveVariant(
   experiments: ExperimentDefinition[],
   runSeed: string,
   attachmentTypes: string[],
-  trafficDice?: number,
 ): { experiment: ExperimentDefinition; variant: ExperimentVariant } | undefined {
   for (const experiment of experiments) {
     if (!experimentMatches(experiment, attachmentTypes)) continue;
-    const dice = trafficDice ?? hashUnit(experiment.id + runSeed);
-    if (dice >= experiment.trafficSplit) continue;
+    if (hashUnit(experiment.id + runSeed) >= experiment.trafficSplit) continue;
     return { experiment, variant: assignVariant(experiment, runSeed) };
   }
   return undefined;
