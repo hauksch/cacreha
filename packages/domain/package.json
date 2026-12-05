@@ -1,0 +1,21 @@
+{
+  "name": "@cch/domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p . --noEmit",
+    "contracts:generate": "tsx scripts/generate-contracts.ts"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.2.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.0"
+  }
+}

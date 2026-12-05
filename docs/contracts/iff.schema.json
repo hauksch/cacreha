@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://casecreationharness.invalid/contracts/iff.schema.json",
+  "title": "IFF — Intermediate Import Format v1.0",
+  "type": "object",
+  "properties": {
+    "iff_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "work_item_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cases": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "clientno": {
+            "type": "string",
+            "minLength": 1
+          },
+          "existing_case_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "debtor": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "object",
+                    "properties": {
+                      "first_name": {
+                        "type": "string"
+                      },
+                      "name1": {
+                        "type": "string"
+                      },
+                      "name2": {
+                        "type": "string"
+                      },
+                      "name3": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["first_name", "name1", "name2", "name3"]
+                  },
+                  "persontype": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "const": 0
+                      },
+                      {
+                        "type": "number",
+                        "const": 1
+                      },
+                      {
+                        "type": "number",
+                        "const": 2
+                      },
+                      {
+                        "type": "number",
+                        "const": 3
+                      },
+                      {
+                        "type": "number",
+                        "const": 4
+                      },
+                      {
+                        "type": "number",
+                        "const": 5
+                      }
+                    ]
+                  },
+                  "legalform": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "object",
+                    "properties": {
+                      "street": {
+                        "type": "string"
+                      },
+                      "zip": {
+                        "type": "string"
+                      },
+                      "city": {
+                        "type": "string"
+                      },
+                      "country": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["street", "zip", "city", "country"]
+                  }
+                },
+                "required": ["name", "persontype", "legalform", "address"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subdebtors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "object",
+                  "properties": {
+                    "first_name": {
+                      "type": "string"
+                    },
+                    "name1": {
+                      "type": "string"
+                    },
+                    "name2": {
+                      "type": "string"
+                    },
+                    "name3": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["first_name", "name1", "name2", "name3"]
+                },
+                "persontype": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "const": 0
+                    },
+                    {
+                      "type": "number",
+                      "const": 1
+                    },
+                    {
+                      "type": "number",
+                      "const": 2
+                    },
+                    {
+                      "type": "number",
+                      "const": 3
+                    },
+                    {
+                      "type": "number",
+                      "const": 4
+                    },
+                    {
+                      "type": "number",
+                      "const": 5
+                    }
+                  ]
+                },
+                "legalform": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "object",
+                  "properties": {
+                    "street": {
+                      "type": "string"
+                    },
+                    "zip": {
+                      "type": "string"
+                    },
+                    "city": {
+                      "type": "string"
+                    },
+                    "country": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["street", "zip", "city", "country"]
+                }
+              },
+              "required": ["name", "persontype", "legalform", "address"]
+            }
+          },
+          "events": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^[HKZ]\\d{1,4}$"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "voucher_no": {
+                  "type": "string"
+                },
+                "interest": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "definition": {
+                          "type": "string",
+                          "const": "client_setting"
+                        }
+                      },
+                      "required": ["definition"]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "definition": {
+                          "type": "string",
+                          "const": "fixed"
+                        },
+                        "rate_pct": {
+                          "type": "number"
+                        },
+                        "start_date": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        },
+                        "actual_amount": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["definition", "rate_pct", "start_date", "actual_amount"]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "definition": {
+                          "type": "string",
+                          "const": "variable"
+                        },
+                        "factor_pct": {
+                          "type": "number"
+                        },
+                        "start_date": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        },
+                        "actual_amount": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["definition", "factor_pct", "start_date", "actual_amount"]
+                    }
+                  ]
+                }
+              },
+              "required": ["code", "amount", "date"]
+            }
+          }
+        },
+        "required": ["clientno", "existing_case_number", "debtor", "subdebtors", "events"]
+      }
+    }
+  },
+  "required": ["iff_version", "work_item_id", "cases"]
+}
