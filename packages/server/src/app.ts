@@ -494,8 +494,9 @@ export async function buildApp(
 
   // ---- static web -------------------------------------------------------------------
   if (config.webDistDir) {
-    mkdirSync(config.webDistDir, { recursive: true });
-    await app.register(fastifyStatic, { root: config.webDistDir, prefix: "/" });
+    const root = path.resolve(config.webDistDir);
+    mkdirSync(root, { recursive: true });
+    await app.register(fastifyStatic, { root, prefix: "/" });
   }
 
   return app;

@@ -1,0 +1,48 @@
+import { useEffect, useState } from "react";
+import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { useAuth } from "./auth.tsx";
+import { AdminPage } from "./pages/Admin.tsx";
+import { ItemPage } from "./pages/Item.tsx";
+import { LoginPage } from "./pages/Login.tsx";
+import { WorklistPage } from "./pages/Worklist.tsx";
+
+export function App() {
+  const { user, loading, logout } = useAuth();
+  const navigate = useNavigate();
+
+  if (loading) return <div className="center">lädt…</div>;
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <strong>casecreationharness</strong>
+        <span className="spacer" />
+        <span className="muted">
+          {user.name} · {user.role}
+        </span>
+        {user.role !== "system" && (
+          <button onClick={() => navigate("/")}>Vorgänge</button>
+        )}
+        {(user.role === "admin" || user.role === "teamleader") && (
+          <button onClick={() => navigate("/admin")}>Verwaltung</button>
+        )}
+        <button onClick={() => void logout().then(() => navigate("/login"))}>Abmelden</button>
+      </header>
+      <Routes>
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route path="/" element={<WorklistPage />} />
+        <Route path="/items/:id" element={<ItemPage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </div>
+  );
+}
