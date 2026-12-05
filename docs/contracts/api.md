@@ -10,34 +10,34 @@ Base URL: `/api/v1`. Two authentication realms:
 
 ## Intake (system role)
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| POST | `/items` | Create a work item. Multipart: `file` (repeatable) + `metadata` JSON (subject, source, note). Optional `Idempotency-Key` header — replaying returns the existing item. Items start unassigned, status `new`; deterministic ingest runs immediately. |
+| Method | Path     | Purpose                                                                                                                                                                                                                                             |
+| ------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/items` | Create a work item. Multipart: `file` (repeatable) + `metadata` JSON (subject, source, note). Optional `Idempotency-Key` header — replaying returns the existing item. Items start unassigned, status `new`; deterministic ingest runs immediately. |
 
 ## Work items
 
-| Method | Path | Roles | Purpose |
-| --- | --- | --- | --- |
-| GET | `/items?status=&assignee=&client=` | clerk+ | List with filters; clerks see all but act only on their own. |
-| GET | `/items/:id` | clerk+ | Detail incl. files, ingest metadata, submissions. |
-| POST | `/items/:id/messages` | assigned clerk/teamleader | User chat message (reply to `ask_user`, context, or instruction). |
-| POST | `/items/:id/runs` | assigned clerk/teamleader | Start an agent run (async; stream via WS). |
-| POST | `/items/:id/signoff` | assigned clerk/teamleader | Sign off the accepted IFF ⇒ `ready_for_export`. |
-| POST | `/items/:id/assign` | teamleader | `{user_id}` or `{user_id: null}` (unassign). |
-| DELETE | `/items/:id` | teamleader (clerk: own unassigned) | Delete; only unassigned items; requires `confirm: true` body. Audited. |
-| POST | `/items/:id/export` — n/a; export is batch-level below. | | |
+| Method | Path                                                    | Roles                              | Purpose                                                                |
+| ------ | ------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------- |
+| GET    | `/items?status=&assignee=&client=`                      | clerk+                             | List with filters; clerks see all but act only on their own.           |
+| GET    | `/items/:id`                                            | clerk+                             | Detail incl. files, ingest metadata, submissions.                      |
+| POST   | `/items/:id/messages`                                   | assigned clerk/teamleader          | User chat message (reply to `ask_user`, context, or instruction).      |
+| POST   | `/items/:id/runs`                                       | assigned clerk/teamleader          | Start an agent run (async; stream via WS).                             |
+| POST   | `/items/:id/signoff`                                    | assigned clerk/teamleader          | Sign off the accepted IFF ⇒ `ready_for_export`.                        |
+| POST   | `/items/:id/assign`                                     | teamleader                         | `{user_id}` or `{user_id: null}` (unassign).                           |
+| DELETE | `/items/:id`                                            | teamleader (clerk: own unassigned) | Delete; only unassigned items; requires `confirm: true` body. Audited. |
+| POST   | `/items/:id/export` — n/a; export is batch-level below. |                                    |                                                                        |
 
 Upload by a clerk uses the same intake endpoint (session auth) and
 auto-assigns the creator; the creator may unassign themselves afterwards.
 
 ## Runs, submissions, export
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/runs/:id` | Run status, usage (tokens/cost), tool-call stats. |
-| POST | `/runs/:id/stop` | Abort a running agent run. |
-| GET | `/items/:id/submissions` | IFF submission history incl. rule findings and diffs. |
-| POST | `/export` | `{item_ids}` or `{all_ready: true}` → ZIP (folders per item + `manifest.json`). Audited. |
+| Method | Path                     | Purpose                                                                                  |
+| ------ | ------------------------ | ---------------------------------------------------------------------------------------- |
+| GET    | `/runs/:id`              | Run status, usage (tokens/cost), tool-call stats.                                        |
+| POST   | `/runs/:id/stop`         | Abort a running agent run.                                                               |
+| GET    | `/items/:id/submissions` | IFF submission history incl. rule findings and diffs.                                    |
+| POST   | `/export`                | `{item_ids}` or `{all_ready: true}` → ZIP (folders per item + `manifest.json`). Audited. |
 
 ## Admin
 

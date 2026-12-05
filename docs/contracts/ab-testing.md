@@ -16,8 +16,16 @@ An experiment targets runs and compares **variants**. Variant fields:
   "status": "active",
   "variants": [
     { "key": "control", "weight": 50 },
-    { "key": "tight-budget", "weight": 50,
-      "patch": { "system_prompt_patch": "…", "disabled_tools": [], "model": "…", "thinking_level": "low" } }
+    {
+      "key": "tight-budget",
+      "weight": 50,
+      "patch": {
+        "system_prompt_patch": "…",
+        "disabled_tools": [],
+        "model": "…",
+        "thinking_level": "low"
+      }
+    }
   ]
 }
 ```

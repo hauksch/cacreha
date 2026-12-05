@@ -56,11 +56,11 @@ in the admin UI; the serializer only mirrors what passed the rule machine.
 
 ## Interest
 
-| Definition | Attributes |
-| --- | --- |
+| Definition       | Attributes                                                                                         |
+| ---------------- | -------------------------------------------------------------------------------------------------- |
 | `client_setting` | none („Konditionen des Mandanten“ — also implied when the IFF omits interest on a principal claim) |
-| `fixed` | `ratePct`, `startDate`, `actualAmount` |
-| `variable` | `factorPct`, `startDate`, `actualAmount` |
+| `fixed`          | `ratePct`, `startDate`, `actualAmount`                                                             |
+| `variable`       | `factorPct`, `startDate`, `actualAmount`                                                           |
 
 ## Conversion-time errors
 

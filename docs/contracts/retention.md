@@ -6,17 +6,17 @@ the purge must actually purge.**
 
 ## What lives where
 
-| Data | Storage | Contains PII |
-| --- | --- | --- |
-| Source files (eml/msg/pdf/…) | file store under the data dir | yes |
-| Ingest artifacts (structured text, OCR cache, manifests) | file store + DB JSON | yes |
-| Chat messages | DB | yes |
-| IFF submissions + signed-off snapshot | DB | yes |
-| Export ZIPs | generated on the fly, not persisted | yes (transient) |
-| Agent runs (model, variant, usage/cost, turn count, outcome) | DB | no |
-| Tool-call records (name, duration, arg digest, error) | DB | no* |
-| Rule findings as counts by rule id | DB | no |
-| Audit log (action, actor id, target id) | DB | no |
+| Data                                                         | Storage                             | Contains PII    |
+| ------------------------------------------------------------ | ----------------------------------- | --------------- |
+| Source files (eml/msg/pdf/…)                                 | file store under the data dir       | yes             |
+| Ingest artifacts (structured text, OCR cache, manifests)     | file store + DB JSON                | yes             |
+| Chat messages                                                | DB                                  | yes             |
+| IFF submissions + signed-off snapshot                        | DB                                  | yes             |
+| Export ZIPs                                                  | generated on the fly, not persisted | yes (transient) |
+| Agent runs (model, variant, usage/cost, turn count, outcome) | DB                                  | no              |
+| Tool-call records (name, duration, arg digest, error)        | DB                                  | no*             |
+| Rule findings as counts by rule id                           | DB                                  | no              |
+| Audit log (action, actor id, target id)                      | DB                                  | no              |
 
 \* tool-call arguments are stored only as a digest (hash + length), never raw
 — search queries can quote document content.

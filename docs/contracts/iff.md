@@ -21,12 +21,22 @@ run `npm run contracts:generate` after schema changes.
         "name": { "first_name": "Max", "name1": "Mustermann", "name2": "", "name3": "" },
         "persontype": 1,
         "legalform": "",
-        "address": { "street": "Musterweg 1", "zip": "12345", "city": "Musterstadt", "country": "DE" }
+        "address": {
+          "street": "Musterweg 1",
+          "zip": "12345",
+          "city": "Musterstadt",
+          "country": "DE"
+        }
       },
       "subdebtors": [],
       "events": [
-        { "code": "H05", "amount": 1200.0, "date": "2026-03-01", "voucher_no": "RE-2026-041",
-          "interest": { "definition": "client_setting" } },
+        {
+          "code": "H05",
+          "amount": 1200.0,
+          "date": "2026-03-01",
+          "voucher_no": "RE-2026-041",
+          "interest": { "definition": "client_setting" }
+        },
         { "code": "K01", "amount": 19.35, "date": "2026-03-02" },
         { "code": "Z01", "amount": 200.0, "date": "2026-03-10" },
         { "code": "Z02", "amount": -50.0, "date": "2026-03-11" }
