@@ -59,13 +59,18 @@ interface PendingQuestion {
 }
 
 /** Structural shape of a scripted demo run; see packages/server/src/demo/. */
-export interface DemoAwareExecutor extends RunExecutor {
-  prepareResponses?(responses: unknown[]): void;
-}
-
 export interface DemoScriptEntry {
   responses: unknown[];
   askUserReplies: string[];
+}
+
+/**
+ * Demo executors must hand out an ISOLATED executor per run: concurrent
+ * scripted runs each need their own model/stream state, otherwise scripts
+ * bleed across runs.
+ */
+export interface DemoAwareExecutor {
+  prepareDemoRun(script: DemoScriptEntry): RunExecutor;
 }
 
 export interface RunServiceOptions {
@@ -177,11 +182,10 @@ export class RunService {
     // Demo mode: items whose metadata carries a `demo_script` key run against
     // the scripted executor instead of the production LLM.
     const demoScript = this.#demoScriptFor(itemId);
-    const demoExecutor = this.#options.demoExecutor;
-    const executor: RunExecutor = demoScript && demoExecutor ? demoExecutor : this.#executor;
-    if (demoScript && demoExecutor) {
-      demoExecutor.prepareResponses?.(demoScript.responses);
-    }
+    const executor: RunExecutor =
+      demoScript && this.#options.demoExecutor
+        ? this.#options.demoExecutor.prepareDemoRun(demoScript)
+        : this.#executor;
 
     const runId = `run_${uuid()}`;
     const model = executor.model();
@@ -204,22 +208,28 @@ export class RunService {
     this.#broadcaster(itemId, { type: "run_started", item_id: itemId, run_id: runId });
 
     // Execute asynchronously; the HTTP call returns immediately.
-    void this.#execute(runId, item, ingest, rules, resolved?.variant.promptPatch, demoScript).catch(
-      (error: unknown) => {
-        this.#db.sqlite
-          .prepare(
-            "UPDATE agent_runs SET status = 'failed', finished_at = ?, ended_reason = ? WHERE id = ?",
-          )
-          .run(now(), String(error), runId);
-        this.#items.setStatus(itemId, "failed");
-        this.#broadcaster(itemId, {
-          type: "run_failed",
-          item_id: itemId,
-          run_id: runId,
-          payload: { error: String(error) },
-        });
-      },
-    );
+    void this.#execute(
+      runId,
+      item,
+      ingest,
+      rules,
+      resolved?.variant.promptPatch,
+      executor,
+      demoScript,
+    ).catch((error: unknown) => {
+      this.#db.sqlite
+        .prepare(
+          "UPDATE agent_runs SET status = 'failed', finished_at = ?, ended_reason = ? WHERE id = ?",
+        )
+        .run(now(), String(error), runId);
+      this.#items.setStatus(itemId, "failed");
+      this.#broadcaster(itemId, {
+        type: "run_failed",
+        item_id: itemId,
+        run_id: runId,
+        payload: { error: String(error) },
+      });
+    });
     return runId;
   }
 
@@ -229,10 +239,10 @@ export class RunService {
     ingest: { bundle: Parameters<typeof runCaseAgent>[0]["bundle"]; metadataSet: string },
     rules: RuleContext,
     promptPatch?: { prepend?: string; append?: string },
+    executor?: RunExecutor,
     demoScript?: DemoScriptEntry,
   ): Promise<void> {
-    const executor: RunExecutor =
-      demoScript && this.#options.demoExecutor ? this.#options.demoExecutor : this.#executor;
+    const runExecutor = executor ?? this.#executor;
     const autoAnswerMs = this.#options.demoAutoAnswerMs ?? 0;
     const itemId = item.id;
     this.#items.setStatus(itemId, "running");
@@ -268,9 +278,9 @@ export class RunService {
         bundle: ingest.bundle,
         metadataSet: ingest.metadataSet,
         rules,
-        model: executor.model() as never,
-        streamFn: executor.streamFn(),
-        thinkingLevel: executor.thinkingLevel(),
+        model: runExecutor.model() as never,
+        streamFn: runExecutor.streamFn(),
+        thinkingLevel: runExecutor.thinkingLevel(),
         systemPromptPatch: promptPatch,
         callbacks: {
           askUser: (question, options) => {

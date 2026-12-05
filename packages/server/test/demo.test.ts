@@ -146,6 +146,50 @@ describe("demo mode", () => {
     60_000,
   );
 
+  it("runs all six scenarios CONCURRENTLY without script bleed or lost runs", async () => {
+    // Regression: bulk „Agenten starten“ fires all runs in parallel. The demo
+    // executor must hand each run its own isolated script, otherwise only one
+    // run completes.
+    const cookie = await login("anna", "anna");
+    const keys = Object.keys(itemIds);
+    expect(keys.length).toBe(6);
+
+    const starts = await Promise.all(
+      keys.map((key) =>
+        app.inject({
+          method: "POST",
+          url: `/api/v1/items/${itemIds[key]}/runs`,
+          headers: { cookie: `cch_session=${cookie}`, ...csrf },
+        }),
+      ),
+    );
+    expect(starts.every((r) => r.statusCode === 202)).toBe(true);
+
+    for (const key of keys) {
+      const finalStatus = await waitForStatus(itemIds[key]!, "awaiting_signoff", 45_000);
+      expect({ key, status: finalStatus }).toEqual({ key, status: "awaiting_signoff" });
+    }
+
+    // No script bleed: each item's accepted IFF matches its own scenario.
+    const bestandsfall = services.db.sqlite
+      .prepare("SELECT iff_json FROM iff_submissions WHERE work_item_id = ? AND accepted = 1")
+      .get(itemIds["bestandsfall"]!) as { iff_json: string };
+    const bestandsfallIff = JSON.parse(bestandsfall.iff_json) as {
+      cases: Array<{ existing_case_number: string | null; debtors: unknown[] }>;
+    };
+    expect(bestandsfallIff.cases[0]?.existing_case_number).toBe("202618774");
+    expect(bestandsfallIff.cases[0]?.debtors).toHaveLength(0);
+
+    const sammelliste = services.db.sqlite
+      .prepare("SELECT iff_json FROM iff_submissions WHERE work_item_id = ? AND accepted = 1")
+      .get(itemIds["sammelliste-xlsx"]!) as { iff_json: string };
+    const sammellisteIff = JSON.parse(sammelliste.iff_json) as {
+      cases: Array<{ debtors: Array<{ name: { name1: string } }> }>;
+    };
+    expect(sammellisteIff.cases).toHaveLength(3);
+    expect(sammellisteIff.cases[0]?.debtors[0]?.name.name1).toBe("Muster");
+  }, 90_000);
+
   it("regelverstoß scenario shows a rejected first submission before acceptance", async () => {
     const cookie = await login("anna", "anna");
     const itemId = itemIds["regelverstoß"]!;

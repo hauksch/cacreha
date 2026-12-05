@@ -1,38 +1,26 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createModels, fauxProvider, type Model } from "@earendil-works/pi-ai";
-import type { DemoAwareExecutor } from "../run-service.ts";
+import type { DemoAwareExecutor, DemoScriptEntry, RunExecutor } from "../run-service.ts";
 
 /**
- * Offline, deterministic executor for demo mode: a faux LLM whose responses
- * are set per run from the item's demo script (`prepareResponses`). Token
- * streaming (~45 tokens/s) makes runs read live; nothing leaves the machine.
+ * Offline, deterministic executor for demo mode. Every `prepareDemoRun` call
+ * creates an ISOLATED faux provider + model registry for that run: concurrent
+ * scripted runs never share response queues, so bulk-started items each play
+ * their own script. Token streaming (~45 tokens/s) makes runs read live;
+ * nothing leaves the machine.
  */
 export class DemoExecutor implements DemoAwareExecutor {
-  readonly faux: ReturnType<typeof fauxProvider>;
-  readonly #models: ReturnType<typeof createModels>;
-  readonly #streamFn: StreamFn;
-
-  constructor() {
-    this.faux = fauxProvider({ models: [{ id: "demo-agent" }], tokensPerSecond: 45 });
-    this.#models = createModels();
-    this.#models.setProvider(this.faux.provider);
-    this.#streamFn = this.#models.streamSimple.bind(this.#models) as unknown as StreamFn;
-  }
-
-  model(): Model<any> {
-    return this.faux.getModel() as Model<any>;
-  }
-
-  streamFn(): StreamFn {
-    return this.#streamFn;
-  }
-
-  thinkingLevel(): "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" {
-    return "medium";
-  }
-
-  prepareResponses(responses: Parameters<typeof this.faux.setResponses>[0]): void {
-    this.faux.setResponses(responses);
+  prepareDemoRun(script: DemoScriptEntry): RunExecutor {
+    const faux = fauxProvider({ models: [{ id: "demo-agent" }], tokensPerSecond: 45 });
+    const models = createModels();
+    models.setProvider(faux.provider);
+    faux.setResponses(script.responses as Parameters<typeof faux.setResponses>[0]);
+    const streamFn = models.streamSimple.bind(models) as unknown as StreamFn;
+    return {
+      model: () => faux.getModel() as Model<any>,
+      streamFn: () => streamFn,
+      thinkingLevel: () => "medium",
+    };
   }
 }
 
