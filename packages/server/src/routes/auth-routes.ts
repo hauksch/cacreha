@@ -53,7 +53,7 @@ export function registerAuthRoutes(
   const cookieSecure = ctx.cookieSecure ?? false;
 
   app.post("/api/v1/auth/login", async (request, reply) => {
-    const { name, password } = request.body as { name?: string; password?: string };
+    const { name, password } = (request.body ?? {}) as { name?: string; password?: string };
     if (!name || !password) return reply.code(400).send({ error: "name and password required" });
     const gate = loginBlocked(request);
     if (gate.blocked) {

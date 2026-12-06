@@ -14,12 +14,13 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 interface Args {
   bump: "patch" | "minor" | "major";
   dryRun: boolean;
+  withAi: boolean;
 }
 
 function parseArgs(): Args {
   const raw = process.argv.slice(2);
   const bump = raw.includes("--minor") ? "minor" : raw.includes("--major") ? "major" : "patch";
-  return { bump, dryRun: raw.includes("--dry-run") };
+  return { bump, dryRun: raw.includes("--dry-run"), withAi: raw.includes("--with-ai") };
 }
 
 function git(args: string): string {
@@ -81,9 +82,19 @@ console.log(`Commits seit ${lastTag ?? "Anfang"}: ${commits.length}\n${section}`
 
 if (args.dryRun) process.exit(0);
 
-// Pre-flight: the gate must be green before anything is tagged.
+// Pre-flight: the standard gate plus the extended release suite must be green
+// before anything is tagged. The real-model eval only runs with --with-ai
+// (costs money); supply-chain gates run offline.
 console.log("running npm run verify …");
 execSync("npm run verify", { stdio: "inherit" });
+console.log("running npm run test:release …");
+execSync("npm run test:release", { stdio: "inherit" });
+console.log("running npm run audit:tree …");
+execSync("npm run audit:tree", { stdio: "inherit" });
+if (args.withAi) {
+  console.log("running npm run e2e:ai (real model — costs money) …");
+  execSync("npm run e2e:ai", { stdio: "inherit" });
+}
 
 // Update version files (root + workspaces, keep versions in lockstep).
 for (const file of [

@@ -28,7 +28,7 @@ function registerAuthHook(app: FastifyInstance, services: AppServices): void {
     request.user = user ?? undefined;
     request.sessionId = sessionId;
     const isApi = request.headers.authorization?.startsWith("Bearer ");
-    const mutating = ["POST", "PUT", "DELETE"].includes(request.method);
+    const mutating = ["POST", "PUT", "PATCH", "DELETE"].includes(request.method);
     if (
       mutating &&
       !isApi &&
@@ -74,6 +74,7 @@ function registerSecurityHeaders(app: FastifyInstance): void {
 export async function buildApp(
   services: AppServices,
   config: ServerConfig,
+  onRoute?: (route: { method: string; url: string }) => void,
 ): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -87,6 +88,11 @@ export async function buildApp(
 
   registerAuthHook(app, services);
   registerSecurityHeaders(app);
+  // Release suite: collect the registered route table for the auth matrix.
+  if (onRoute)
+    app.addHook("onRoute", (route) =>
+      onRoute({ method: String(route.method), url: String(route.url) }),
+    );
 
   const guards = makeGuards(services);
   const ctx = { services, guards };

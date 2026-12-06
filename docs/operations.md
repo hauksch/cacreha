@@ -67,9 +67,15 @@ Production install (reproducible, lockfile-driven — see
 ```bash
 npm ci                 # build + test environment
 npm run verify         # typecheck + lint + offline tests + web build
+npm run test:release   # extended release suite (boot smoke, auth matrix,
+                       #   backup round-trip, bundle hygiene) — ONLY before
+                       #   a release, never in the commit flow
 npm ci --omit=dev      # prune to runtime dependencies (tsx is a runtime dep)
 npm start
 ```
+
+For the real-model eval, add `--with-ai` to `npm run release --` (runs
+`npm run e2e:ai`, costs money) or run it separately.
 
 Minimal systemd unit:
 

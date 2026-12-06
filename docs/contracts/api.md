@@ -40,11 +40,11 @@ appending documents afterwards.
 
 ## Runs, submissions, export
 
-| Method | Path                     | Purpose                                                                                  |
-| ------ | ------------------------ | ---------------------------------------------------------------------------------------- |
-| GET    | `/runs/:id`              | clerk+; visibility follows the item. Run status, usage (tokens/cost), tool-call stats.   |
-| POST   | `/runs/:id/stop`         | Abort a running agent run.                                                               |
-| GET    | `/items/:id/submissions` | clerk+ with item visibility. IFF submission history incl. rule findings.                 |
+| Method | Path                     | Purpose                                                                                                   |
+| ------ | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| GET    | `/runs/:id`              | clerk+; visibility follows the item. Run status, usage (tokens/cost), tool-call stats.                    |
+| POST   | `/runs/:id/stop`         | Abort a running agent run.                                                                                |
+| GET    | `/items/:id/submissions` | clerk+ with item visibility. IFF submission history incl. rule findings.                                  |
 | POST   | `/export`                | **teamleader+**. `{item_ids}` or `{all_ready: true}` → ZIP (folders per item + `manifest.json`). Audited. |
 
 ## Admin

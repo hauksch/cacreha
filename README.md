@@ -61,8 +61,10 @@ in logs, metadata, or aggregates — the purge is tested.
 - production behaviors: hashed API keys, login rate limiting, crash recovery,
   run-concurrency cap, message caps, health endpoint
 
-`npm run verify` runs the full gate (typecheck + lint + tests + build). An additional
-cost-gated eval against the real LLM exists: `npm run e2e:ai`.
+`npm run verify` runs the full gate (typecheck + lint + tests + build). Beyond it:
+`npm run test:release` runs the extended release suite (production boot smoke,
+endpoint auth matrix, backup round-trip, bundle hygiene) — only before a release,
+never in the commit flow; `npm run e2e:ai` is the cost-gated real-model eval.
 
 ## Production
 
