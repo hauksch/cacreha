@@ -293,17 +293,24 @@ export function ItemWorkspace({
 
   // Opening the workspace moves keyboard focus into it; Escape closes and
   // Worklist returns focus to the originating row button.
+  // Mount-only: focus into the workspace and keep an Escape listener. onClose
+  // is read through a ref — the effect must not re-run (and must never steal
+  // focus back to the close button) when the parent re-creates the callback.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select")) return;
-      onClose();
+      onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   const selectedDoc = item?.documents.find((d) => d.docId === viewerDocId);
 
@@ -515,10 +522,7 @@ function describeEvent(envelope: Record<string, unknown>): string {
     return accepted ? "— IFF akzeptiert, wartet auf Freigabe" : "— IFF abgelehnt (Regelprüfung)";
   }
   if (type === "signed_off") return "— Freigabe erteilt";
-  if (type === "agent_event") {
-    const payload = envelope.payload as { type?: string } | undefined;
-    if (payload?.type === "turn_end") return "· Antwort abgeschlossen";
-  }
+  // turn_end ("Antwort abgeschlossen") carries no user value — not rendered.
   return "";
 }
 

@@ -85,13 +85,22 @@ export function searchText(
 ): SearchHit[] {
   const contextChars = opts.contextChars ?? DEFAULT_CONTEXT_CHARS;
   const maxResults = opts.maxResults ?? DEFAULT_MAX_RESULTS;
+  // Models habitually write PCRE-style inline flags; JS RegExp rejects them.
+  // The search is already case-insensitive, so a leading (?i) is simply
+  // dropped; other inline constructs fall back to literal matching.
+  const normalized =
+    query.startsWith("(?i)") || query.startsWith("(?im)")
+      ? query.replace(/^\(\?[a-z]+\)/, "")
+      : query;
   let matcher: RegExp;
   try {
     matcher = opts.regex
-      ? new RegExp(query, "iu")
-      : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
+      ? new RegExp(normalized, "iu")
+      : new RegExp(normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
   } catch {
-    throw new Error(`invalid regex „${query}“`);
+    throw new Error(
+      `invalid regex „${query}“ — dieser Suchmodus unterstützt keine Inline-Flags wie (?i); die Suche ist ohnehin groß-/kleinschreibungsunabhängig`,
+    );
   }
 
   const hits: SearchHit[] = [];

@@ -63,6 +63,17 @@ describe("document tools", () => {
     });
     expect(bodyHit).toContain("doc-0000:body:");
   });
+
+  it("search_text tolerates PCRE-style inline flags", async () => {
+    const bundle = await testBundle();
+    // Models habitually emit (?i) — dropped instead of erroring.
+    const out = await exec(searchTextTool(bundle), {
+      query: "(?i)(mandant|az)",
+      regex: true,
+    });
+    expect(out).not.toContain("invalid regex");
+    expect(out).toMatch(/Treffer/);
+  });
 });
 
 describe("table tools", () => {

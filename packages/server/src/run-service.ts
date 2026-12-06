@@ -326,7 +326,6 @@ export class RunService {
 
     const pendingAsk = new Map<string, PendingQuestion>();
     let askReplyIndex = 0;
-    const assistantTexts: string[] = [];
     // Tool calls are persisted at event time (timestamp + display summary) so
     // the chat can interleave them at their chronological position.
     let toolSeq = 0;
@@ -358,12 +357,15 @@ export class RunService {
         event.type === "message_end" &&
         (event.message as { role?: string }).role === "assistant"
       ) {
+        // Persist assistant narration at event time — batch-inserting at run
+        // end stamped every text with the finish time and destroyed the
+        // chat's chronological order relative to tool calls.
         const text = (event.message as { content?: Array<{ type: string; text?: string }> }).content
           ?.filter((c) => c.type === "text")
           .map((c) => c.text ?? "")
           .join("\n")
           .trim();
-        if (text) assistantTexts.push(text);
+        if (text) this.#items.addMessage(itemId, runId, "assistant", text, "text");
       }
       this.#broadcaster(itemId, {
         type: "agent_event",
@@ -481,10 +483,6 @@ export class RunService {
         result.endedReason ?? null,
         runId,
       );
-    for (const text of assistantTexts) {
-      this.#items.addMessage(itemId, runId, "assistant", text, "text");
-    }
-
     if (
       result.status !== "accepted" &&
       !["awaiting_user", "awaiting_signoff"].includes(this.#items.getItem(itemId)?.status ?? "")
