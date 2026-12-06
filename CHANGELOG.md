@@ -3,6 +3,7 @@
 ## 0.2.0 — 2026-12-06
 
 ### Features
+
 - CI + release engineering (conventions from github.com/hauksch)
 - UX/A11y milestone + A/B correctness fixes
 - supply-chain review + hardening (audit 12->7 moderates, CSP, build)
@@ -25,6 +26,7 @@
 - IFF schema, event-code tables, rule machine, placeholder XML serializer (domain)
 
 ### Fixes
+
 - revive document Buffers for OCR + demo OCR wiring + confidence scale (ocr)
 - SPA fallback for client-side routes
 - per-run isolated demo executors - bulk agent start now works
@@ -32,12 +34,14 @@
 - canonical generated-schema formatting, biome config, unused param
 
 ### Refactoring
+
 - review remediation - bug fixes, dedup, structure
 
 ### Dokumentation
+
 - README run instructions, retention notes, deferred list; .env.example; dev scripts
 - export XML shape, IFF semantics, API, retention, A/B testing (contracts)
 
 ### Style
-- apply biome markdown formatting
 
+- apply biome markdown formatting

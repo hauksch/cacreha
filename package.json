@@ -24,7 +24,8 @@
     "db:backup": "tsx scripts/db-backup.ts",
     "e2e:ai": "CCH_RUN_INFERENCE_E2E=1 vitest run packages/server/test/inference.e2e.test.ts",
     "audit:tree": "tsx scripts/audit-tree.ts",
-    "release": "tsx scripts/release.ts"
+    "release": "tsx scripts/release.ts",
+    "eval:compare": "tsx scripts/eval-compare.ts"
   },
   "overrides": {
     "uuid": "^11.1.1"

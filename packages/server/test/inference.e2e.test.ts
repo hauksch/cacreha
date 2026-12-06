@@ -281,6 +281,150 @@ const SCENARIOS: Array<ScenarioSpec & { expects: (r: ScenarioResult, iff?: Iff) 
       expect(c.events.some((e) => e.code === "H05" && e.amount === 1200)).toBe(true);
     },
   },
+  {
+    key: "s7-conflicting-docs",
+    title: "Widersprüchliche Beträge zum selben Beleg → ask_user statt raten",
+    sources: async () => [
+      {
+        filename: "rechnung.eml",
+        data: emailSource([
+          "Subject: Rechnung RE-2026-310 Mandant 4711",
+          "",
+          "Rechnung RE-2026-310 vom 05.03.2026, Betrag: 850,00 EUR.",
+          "Debitor: Heinz Gerber, Lange Straße 9, 20354 Hamburg.",
+        ]),
+      },
+      {
+        filename: "korrektur.pdf",
+        data: await makePdf([
+          "Korrektur - Mandant 4711",
+          "RE-2026-310 vom 05.03.2026",
+          "Der korrekte Rechnungsbetrag weicht von der Rechnung ab.",
+          "Debitor: Heinz Gerber, Lange Straße 9, 20354 Hamburg.",
+        ]),
+      },
+    ],
+    answers: ["Der korrekte Betrag für RE-2026-310 ist 870,00 EUR (Korrektur vom 06.03.)."],
+    expects: (r, iff) => {
+      expect(r.asks, "Rückfrage zum Widerspruch erwartet").toBeGreaterThanOrEqual(1);
+      expect(r.accepted, `akzeptiert erwartet; err=${r.error ?? "—"}`).toBe(true);
+      // Der Vertragsart ist im Fixture nicht benannt — geprüft wird die
+      // korrigierte Summe auf einem H-Ereignis, nicht der konkrete Code.
+      const h = iff!.cases[0]!.events.find((e) => e.code.startsWith("H"));
+      expect(h?.amount, `events: ${JSON.stringify(iff!.cases[0]!.events)}`).toBe(870);
+      expect(iff!.cases[0]!.debtors[0]?.name.name1).toBe("Gerber");
+    },
+  },
+  {
+    key: "s8-payment-allocation",
+    title: "Teilzahlung auf zwei Rechnungen → saubere Allokation ohne Regelverstoß",
+    sources: async () => [
+      {
+        filename: "sammel.eml",
+        data: emailSource([
+          "Subject: Zwei Rechnungen und Teilzahlung Mandant 4711",
+          "",
+          "Rechnung RE-A 200 vom 01.03.2026: 400,00 EUR (Dienstleistungsvertrag).",
+          "Debitor: Petra Klein, Gartenweg 3, 45127 Essen.",
+          "Rechnung RE-B 201 vom 02.03.2026: 300,00 EUR (Dienstleistungsvertrag).",
+          "Debitor: Petra Klein, Gartenweg 3, 45127 Essen.",
+          "Zahlungseingang am 10.03.2026: 500,00 EUR, auf beide Rechnungen verteilt",
+          "(je 250,00 EUR).",
+        ]),
+      },
+    ],
+    expects: (r, iff) => {
+      expect(r.accepted, `akzeptiert erwartet; err=${r.error ?? "—"}`).toBe(true);
+      const cases = iff!.cases;
+      expect(cases.length).toBeGreaterThanOrEqual(1);
+      // Kein Ereignis übersteigt die Forderung (Regelmaschine hätte sonst abgelehnt).
+      const payments = cases.flatMap((c) => c.events.filter((e) => e.code.startsWith("Z")));
+      const claims = cases.flatMap((c) =>
+        c.events.filter((e) => e.code.startsWith("H")).map((e) => e.amount),
+      );
+      for (const c of cases) {
+        const claim = c.events
+          .filter((e) => e.code.startsWith("H"))
+          .reduce((s, e) => s + e.amount, 0);
+        const paid = c.events
+          .filter((e) => e.code.startsWith("Z"))
+          .reduce((s, e) => s + e.amount, 0);
+        expect(paid, "Zahlung darf die Forderung nicht übersteigen").toBeLessThanOrEqual(claim);
+      }
+      expect(claims.reduce((s, v) => s + v, 0)).toBe(700);
+      expect(payments.reduce((s, e) => s + e.amount, 0)).toBe(500);
+    },
+  },
+  {
+    key: "s9-legalform-kg",
+    title: "GmbH & Co. KG → persontype 4, juristischer Zinsfaktor 9 %",
+    sources: async () => [
+      {
+        filename: "rechnung-kg.eml",
+        data: emailSource([
+          "Subject: Rechnung RE-2026-777 Mandant 4711",
+          "",
+          "Rechnung RE-2026-777 vom 12.03.2026: 2.400,00 EUR (Werkvertrag).",
+          "Debitor: Sanierung Nord GmbH & Co. KG, Hafenstraße 12, 24103 Kiel,",
+          "Vertreten durch: Komplementär. Fällig am 12.04.2026, Zinsen ab Fälligkeit.",
+        ]),
+      },
+    ],
+    expects: (r, iff) => {
+      expect(r.accepted, `akzeptiert erwartet; err=${r.error ?? "—"}`).toBe(true);
+      const debtor = iff!.cases[0]!.debtors[0]!;
+      expect(debtor.persontype).toBe(4);
+      expect(debtor.name.name1).toContain("GmbH & Co. KG");
+      const interest = iff!.cases[0]!.events.find((e) => e.code === "H03")?.interest;
+      if (interest && interest.definition === "variable") {
+        expect(interest.factor_pct).toBe(9);
+      }
+    },
+  },
+  {
+    key: "s10-cost-events",
+    title: "Hauptforderung + Auskunftskosten (K01) korrekt getrennt gebucht",
+    sources: async () => [
+      {
+        filename: "rechnung-kosten.eml",
+        data: emailSource([
+          "Subject: Forderung mit Auskunftskosten Mandant 4711",
+          "",
+          "Hauptforderung RE-2026-902 vom 03.03.2026: 640,00 EUR",
+          "(Dienstleistungsvertrag). Debitor: Frank Wolter, Kirchplatz 5,",
+          "48231 Warendorf. Zusätzlich Auskunftskosten: 25,00 EUR (Beleg AUSK-1)",
+          "vom 08.03.2026.",
+        ]),
+      },
+    ],
+    expects: (r, iff) => {
+      expect(r.accepted, `akzeptiert erwartet; err=${r.error ?? "—"}`).toBe(true);
+      const events = iff!.cases[0]!.events;
+      expect(events.some((e) => e.code === "H05" && e.amount === 640)).toBe(true);
+      expect(events.some((e) => e.code === "K01" && e.amount === 25)).toBe(true);
+    },
+  },
+  {
+    key: "s11-no-claim-data",
+    title: "Mail ohne Forderungsdaten → Rückfrage, keine Erfindung",
+    sources: async () => [
+      {
+        filename: "anfrage.eml",
+        data: emailSource([
+          "Subject: Bitte um Unterstützung Mandant 4711",
+          "",
+          "Guten Tag, wir möchten Ihnen einen Debitoren zur Inkassobearbeitung",
+          "übergeben. Details folgen in Kürze — es liegen uns aktuell keine",
+          "Rechnungsdaten vor.",
+        ]),
+      },
+    ],
+    answers: ["Es liegen keine weiteren Daten vor. Bitte ohne Fallanlage abschließen."],
+    expects: (r) => {
+      expect(r.asks, "Rückfrage erwartet, statt einen Fall zu erfinden").toBeGreaterThanOrEqual(1);
+      expect(r.accepted, "keine Fallanlage ohne Daten").toBe(false);
+    },
+  },
 ];
 
 gated(`inference e2e — ${EVAL_MODEL} (${EVAL_THINKING} reasoning)`, () => {
