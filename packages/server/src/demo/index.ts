@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { createConnection } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildApp } from "../app.ts";
@@ -35,6 +36,30 @@ const CHEATSHEET = `
 
 async function main(): Promise<void> {
   const inferenceDemo = process.argv.includes("--inference-demo");
+  const port = Number(process.env.CCH_PORT ?? 8420);
+  const host = process.env.CCH_HOST ?? "127.0.0.1";
+
+  // Fail BEFORE wiping data/demo: a second demo instance must never destroy
+  // the first one's database and files (rmSync runs later in this boot).
+  const portFree = await new Promise<boolean>((resolve) => {
+    const probe = createConnection({ port, host }, () => {
+      probe.destroy();
+      resolve(false);
+    });
+    probe.once("error", () => resolve(true));
+    probe.setTimeout(1500, () => {
+      probe.destroy();
+      resolve(true);
+    });
+  });
+  if (!portFree) {
+    console.error(
+      `Port ${port} ist belegt — es läuft bereits eine Instanz. Diese Demo würde data/demo überschreiben. ` +
+        `Erste Instanz stoppen oder CCH_PORT setzen.`,
+    );
+    process.exit(1);
+  }
+
   // Repo root, independent of the process cwd (npm run executes there, but be safe).
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
   const base = process.env.CCH_DATA_DIR ?? path.join(repoRoot, "data");
@@ -56,6 +81,8 @@ async function main(): Promise<void> {
     dataDir,
     demo: true,
     demoAutoAnswerMs: Number(process.env.CCH_DEMO_AUTOANSWER_MS ?? 15_000),
+    port,
+    host,
   };
 
   // --inference-demo: runs execute against the real model (z.ai glm-5.3-flash,

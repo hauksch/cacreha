@@ -49,7 +49,8 @@ const DOC_FOLLOW_TOOLS = new Set([
 type StreamEntry =
   | { at: string; rank: number; idx: number; kind: "message"; message: Message }
   | { at: string; rank: number; idx: number; kind: "submission"; submission: Submission }
-  | { at: string; rank: number; idx: number; kind: "tool"; call: ToolCallView };
+  | { at: string; rank: number; idx: number; kind: "tool"; call: ToolCallView }
+  | { at: string; rank: number; idx: number; kind: "event"; text: string; id: number };
 
 /**
  * The embedded workspace for one work item: document preview on the left,
@@ -75,8 +76,8 @@ export function ItemWorkspace({
   const [messages, setMessages] = useState<Message[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
-  /** Transient live status lines, each with a stable append-order id. */
-  const [events, setEvents] = useState<Array<{ id: number; text: string }>>([]);
+  /** Transient live status lines with arrival timestamps for stream order. */
+  const [events, setEvents] = useState<Array<{ id: number; text: string; at: string }>>([]);
   const eventSeq = useRef(0);
   // Tool calls by agent toolCallId: history from the server merged with live
   // WS events, so entries sit at their chronological position in the stream.
@@ -123,7 +124,11 @@ export function ItemWorkspace({
     const close = openItemSocket(itemId, (envelope) => {
       const type = String(envelope.type);
       const text = describeEvent(envelope);
-      if (text) setEvents((prev) => [...prev.slice(-40), { id: ++eventSeq.current, text }]);
+      if (text)
+        setEvents((prev) => [
+          ...prev.slice(-40),
+          { id: ++eventSeq.current, text, at: new Date().toISOString() },
+        ]);
       if (
         [
           "run_started",
@@ -279,12 +284,22 @@ export function ItemWorkspace({
           call,
         }),
       ),
+      ...events.map(
+        (event, i): StreamEntry => ({
+          at: event.at,
+          rank: 3,
+          idx: i,
+          kind: "event",
+          text: event.text,
+          id: event.id,
+        }),
+      ),
     ];
     entries.sort((a, b) =>
       a.at === b.at ? (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx) : a.at < b.at ? -1 : 1,
     );
     return entries;
-  }, [messages, submissions, toolCalls]);
+  }, [messages, submissions, toolCalls, events]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reacts to stream/event changes (scroll to newest entry), not the values themselves
   useEffect(() => {
@@ -368,13 +383,14 @@ export function ItemWorkspace({
               return <MessageBubble key={entry.message.id} message={entry.message} />;
             if (entry.kind === "submission")
               return <SubmissionCard key={entry.submission.id} submission={entry.submission} />;
+            if (entry.kind === "event")
+              return (
+                <div key={entry.id} className="event">
+                  {entry.text}
+                </div>
+              );
             return <ToolEntryRow key={entry.call.toolCallId} call={entry.call} />;
           })}
-          {events.slice(-8).map((e) => (
-            <div key={e.id} className="event">
-              {e.text}
-            </div>
-          ))}
         </div>
         {canWork && !isExported && (
           <div className="chat-composer">
@@ -511,18 +527,16 @@ function ToolEntryRow({ call }: { call: ToolCallView }) {
 
 function describeEvent(envelope: Record<string, unknown>): string {
   const type = String(envelope.type);
-  if (type === "run_started") return "— Agent-Lauf gestartet";
-  if (type === "run_running") return "— Agent arbeitet…";
+  // Only lifecycle lines the stream doesn't already show (the submission
+  // card, tool rows and status badge carry the rest).
+  if (type === "run_failed") return "— Lauf fehlgeschlagen";
   if (type === "run_finished") {
     const status = (envelope.payload as { status?: string } | undefined)?.status;
-    return `— Lauf beendet (${status ?? "?"})`;
-  }
-  if (type === "submission") {
-    const accepted = (envelope.payload as { accepted?: boolean } | undefined)?.accepted;
-    return accepted ? "— IFF akzeptiert, wartet auf Freigabe" : "— IFF abgelehnt (Regelprüfung)";
+    if (status === "accepted") return ""; // the accepted submission card is right there
+    return `— Lauf beendet ohne Annahme (${status ?? "?"})`;
   }
   if (type === "signed_off") return "— Freigabe erteilt";
-  // turn_end ("Antwort abgeschlossen") carries no user value — not rendered.
+  if (type === "signoff_revoked") return "— Freigabe widerrufen";
   return "";
 }
 
