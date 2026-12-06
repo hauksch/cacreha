@@ -1,6 +1,7 @@
 # Dependency & Supply-Chain Review
 
-State as of the 2026-12 hardening pass. Revisit quarterly or on every new dependency.
+State as of the 2026-12 hardening pass; re-reviewed after the append/empty-item
+feature (see „Review 2026-12 #2“ below). Revisit quarterly or on every new dependency.
 
 ## Policies
 
@@ -62,6 +63,27 @@ vitest (v5), @biomejs/biome, typescript, @types/*, @vitejs/plugin-react, vite (w
 Upgrading archiver to v8 would clear the glob chain but is a ground-up API rewrite
 (class-based, no types, no default export) — tracked as a deliberate migration, not a
 blind override. Revisit if any of these moderates get promoted.
+
+## Review 2026-12 #2 (dependency tree audit)
+
+- **Declaration gaps closed**: `@cch/agent` was importing `papaparse` and `@cch/server`
+  was importing `@earendil-works/pi-agent-core`, `exceljs` and `pdf-lib` without
+  declaring them (they resolved via workspace hoisting only). All four are now declared
+  where they are used; `@fontsource-variable/inter` moved from the root package to
+  `@cch/web` (the only importer).
+- **Verification**: script-checked every workspace — declared vs. imported (excluding
+  `@cch/*`, `@types/*` and node builtins); all workspaces clean now.
+- **Audit**: unchanged at 7 moderate (the accepted exceljs→archiver→glob chain); no
+  deprecated packages; zero install lifecycle scripts (re-checked).
+- **Duplicates (35 packages with multiple versions)**: dominated by `exceljs`'s
+  `archiver@5` chain (`archiver` 5+7, `archiver-utils` 2/3/5, `glob` 7/10/14,
+  `minimatch` 3/5/9/11) and `mailparser`'s AWS SDK chain. Unavoidable without
+  replacing exceljs; isolated from each other by npm nesting.
+- **Deferred majors** (current == wanted, no advisory; deliberate):
+  `@fastify/multipart` 10, `vite` 8, `@vitejs/plugin-react` 6, `unpdf` 2,
+  `archiver` 8 (see above), `typescript` 7, `@types/node` 26.
+- **Web bundle**: 433 kB JS — contains only react/react-dom/router + app code;
+  none of the server-side heavy dependencies leak into it (verified by marker scan).
 
 ## Fixed in this pass
 

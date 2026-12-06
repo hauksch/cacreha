@@ -15,6 +15,7 @@
     "@cch/agent": "*",
     "@cch/domain": "*",
     "@cch/ingest": "*",
+    "@earendil-works/pi-agent-core": "^1.8.0",
     "@earendil-works/pi-ai": "^1.8.0",
     "@fastify/cookie": "^11.0.0",
     "@fastify/multipart": "^9.0.0",
@@ -24,8 +25,10 @@
     "@tesseract.js-data/deu": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
     "archiver": "^7.0.1",
+    "exceljs": "^4.4.0",
     "fastify": "^5.2.0",
     "libxml2-wasm": "^0.7.2",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "tesseract.js": "^7.0.0"
   },
