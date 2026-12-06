@@ -39,6 +39,22 @@ CCH_ADMIN_PASSWORD='<strong password>' CCH_MODEL='glm-5.3-flash' npm start
 | `CCH_BACKUP_DIR`                        | `<dataDir>/backups`  | Snapshot target for `npm run db:backup`.                                                                                                                        |
 | `CCH_WEB_DIST`                          | —                    | Serve the SPA from this directory (production: `packages/web/dist`).                                                                                            |
 
+## Releases
+
+```bash
+npm run release -- --dry-run        # Vorschau: nächste Version + Changelog-Ausschnitt
+npm run release -- --minor          # oder --patch/--major
+git push origin main --follow-tags  # nach dem Release
+```
+
+Das Skript (`scripts/release.ts`) läuft zuerst das komplette `npm run verify`-Gate, dann:
+Versionsbump in allen Workspace-`package.json`, `CHANGELOG.md`-Abschnitt aus der
+Commit-Historie (`feat`/`fix`/`docs`/…, `=`-Präfix wird normalisiert), Release-Commit und
+annotiertes Tag `vX.Y.Z`. CI (`.github/workflows/ci.yml`) prüft jeden Push auf `main`
+gegen dasselbe Gate; `audit.yml` wöchentlich plus bei Dependency-Änderungen
+(`npm audit --omit=dev --audit-level=high` + Lifecycle-Script-Gate via
+`npm run audit:tree`).
+
 ## Deployment
 
 Single-node by design (SQLite WAL, local file store). Run one process under a process
