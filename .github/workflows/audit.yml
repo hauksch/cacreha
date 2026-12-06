@@ -1,0 +1,36 @@
+name: audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - packages/*/package.json
+      - scripts/audit-tree.ts
+  schedule:
+    # Weekly, Monday 05:40 UTC.
+    - cron: "40 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # SHA pinning (v6.0.0).
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+      # SHA pinning (v5.0.0).
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      # Production tree must be free of high/critical advisories.
+      - run: npm audit --omit=dev --audit-level=high
+      # Supply-chain gate: the dependency tree must stay free of install
+      # lifecycle scripts (see docs/dependencies.md).
+      - run: npx tsx scripts/audit-tree.ts

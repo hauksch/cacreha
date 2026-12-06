@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # SHA pinning (v6.0.0).
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+      # SHA pinning (v5.0.0). Node 22.19+ is required (node:sqlite).
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      # Format + lint (a11y rules enforced; see biome.json history).
+      - run: npx biome check .
+      - run: npm run typecheck
+      # Fully offline test suite (faux-provider agent e2e included).
+      - run: npm run test
+      - run: npm run build
