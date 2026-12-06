@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -36,8 +36,10 @@ async function waitForStatus(itemId: string, status: string, timeoutMs = 30_000)
   }
 }
 
+let dataDir: string;
+
 beforeEach(async () => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), "cch-demo-test-"));
+  dataDir = mkdtempSync(path.join(tmpdir(), "cch-demo-test-"));
   const config = {
     ...loadConfig({}),
     dataDir,
@@ -73,6 +75,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close();
+  rmSync(dataDir, { recursive: true, force: true });
 });
 
 describe("demo mode", () => {

@@ -135,9 +135,11 @@ export function ItemWorkspace({
           "run_running",
           "run_finished",
           "signed_off",
+          "signoff_revoked",
           "user_message",
           "question",
           "submission",
+          "files_appended",
         ].includes(type)
       ) {
         refresh();
@@ -329,6 +331,24 @@ export function ItemWorkspace({
 
   const selectedDoc = item?.documents.find((d) => d.docId === viewerDocId);
 
+  // Append documents to this existing item (assigned clerk or leadership).
+  const appendInput = useRef<HTMLInputElement>(null);
+  const [appending, setAppending] = useState(false);
+  const appendFiles = (files: FileList | null): void => {
+    if (!files || files.length === 0) return;
+    setAppending(true);
+    const form = new FormData();
+    for (const file of files) form.append("file", file);
+    api
+      .appendFiles(itemId, form)
+      .then(() => refresh())
+      .catch((err: Error) => showToast(err.message))
+      .finally(() => {
+        setAppending(false);
+        if (appendInput.current) appendInput.current.value = "";
+      });
+  };
+
   return (
     <>
       {/* Chat — left of the document preview. */}
@@ -428,6 +448,25 @@ export function ItemWorkspace({
               ))}
             </select>
           )}
+          {canWork && !isExported && item && (
+            <>
+              <input
+                ref={appendInput}
+                type="file"
+                multiple
+                onChange={(e) => appendFiles(e.target.files)}
+                style={{ display: "none" }}
+              />
+              <button
+                type="button"
+                onClick={() => appendInput.current?.click()}
+                disabled={appending}
+                title="Weitere Dokumente an diesen Vorgang anhängen"
+              >
+                {appending ? "Lädt…" : "+ Dateien"}
+              </button>
+            </>
+          )}
         </div>
         <div className="pane-body">
           {selectedDoc && item ? (
@@ -443,7 +482,9 @@ export function ItemWorkspace({
               onOpenDoc={(docId) => setViewerDocId(docId)}
             />
           ) : (
-            <p className="muted">{item ? "Keine Dokumente im Vorgang." : "…"}</p>
+            <p className="muted">
+              {item ? "Keine Dokumente im Vorgang — mit „+ Dateien“ anhängen." : "…"}
+            </p>
           )}
           {item && (
             <details style={{ marginTop: 10 }}>

@@ -16,19 +16,22 @@ Base URL: `/api/v1`. Two authentication realms:
 
 ## Work items
 
-| Method | Path                                                    | Roles                              | Purpose                                                                |
-| ------ | ------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------- |
-| GET    | `/items?status=&assignee=&client=`                      | clerk+                             | List with filters; clerks see all but act only on their own.           |
-| GET    | `/items/:id`                                            | clerk+                             | Detail incl. files, ingest metadata, submissions.                      |
-| POST   | `/items/:id/messages`                                   | assigned clerk/teamleader          | User chat message (reply to `ask_user`, context, or instruction).      |
-| POST   | `/items/:id/runs`                                       | assigned clerk/teamleader          | Start an agent run (async; stream via WS).                             |
-| POST   | `/items/:id/signoff`                                    | assigned clerk/teamleader          | Sign off the accepted IFF ⇒ `ready_for_export`.                        |
-| POST   | `/items/:id/assign`                                     | teamleader                         | `{user_id}` or `{user_id: null}` (unassign).                           |
-| DELETE | `/items/:id`                                            | teamleader (clerk: own unassigned) | Delete; only unassigned items; requires `confirm: true` body. Audited. |
-| POST   | `/items/:id/export` — n/a; export is batch-level below. |                                    |                                                                        |
+| Method | Path                               | Roles                              | Purpose                                                                                                                                                                                       |
+| ------ | ---------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/items?status=&assignee=&client=` | clerk+                             | List with filters; clerks see all but act only on their own.                                                                                                                                  |
+| GET    | `/items/:id`                       | clerk+                             | Detail incl. files, ingest metadata, submissions.                                                                                                                                             |
+| POST   | `/items/:id/messages`              | assigned clerk/teamleader          | User chat message (reply to `ask_user`, context, or instruction).                                                                                                                             |
+| POST   | `/items/:id/runs`                  | assigned clerk/teamleader          | Start an agent run (async; stream via WS).                                                                                                                                                    |
+| POST   | `/items/:id/signoff`               | assigned clerk/teamleader          | Sign off the accepted IFF ⇒ `ready_for_export`.                                                                                                                                               |
+| POST   | `/items/:id/assign`                | teamleader                         | `{user_id}` or `{user_id: null}` (unassign).                                                                                                                                                  |
+| DELETE | `/items/:id`                       | teamleader (clerk: own unassigned) | Delete; only unassigned items; requires `confirm: true` body. Audited.                                                                                                                        |
+| POST   | `/items/:id/files`                 | assigned clerk/teamleader          | Append documents (multipart `file`, repeatable). Refuses during an active run and on exported items; ingest re-numbers roots (`doc-0001…` after `doc-0000`) and regenerates the metadata set. |
 
 Upload by a clerk uses the same intake endpoint (session auth) and
 auto-assigns the creator; the creator may unassign themselves afterwards.
+**Manual creation:** the intake endpoint also accepts `{title}` with no
+files — an empty work item (`status: new`) that the clerk fills by
+appending documents afterwards.
 
 ## Runs, submissions, export
 

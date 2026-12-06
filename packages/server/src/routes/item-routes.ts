@@ -33,8 +33,11 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
       }
       title = body.title ?? "";
     }
-    if (sources.length === 0)
-      return reply.code(400).send({ error: "at least one file is required" });
+    // An empty work item (no files) is valid when it carries a title — the
+    // clerk creates the Vorgang manually and appends documents later.
+    if (sources.length === 0 && !title.trim()) {
+      return reply.code(400).send({ error: "at least one file or a title is required" });
+    }
 
     const idempotencyKey = request.headers["idempotency-key"] as string | undefined;
     if (idempotencyKey) {
@@ -47,7 +50,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     // their own title, otherwise the first filename is used.
     const finalTitle = isSystem
       ? title || sources[0]?.filename || "Vorgang"
-      : services.items.generateUploadTitle();
+      : title.trim() || services.items.generateUploadTitle();
     const item = await services.items.createItem({
       title: finalTitle,
       sources,
@@ -58,6 +61,57 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     reply.code(201);
     return item;
   });
+
+  // Append documents to an existing item (assigned clerk or leadership).
+  app.post(
+    "/api/v1/items/:id/files",
+    { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },
+    async (request, reply) => {
+      const itemId = (request.params as { id: string }).id;
+      const item = services.items.getItem(itemId);
+      if (!item) return reply.code(404).send({ error: "not found" });
+      if (item.status === "exported")
+        return reply.code(409).send({ error: "Vorgang ist exportiert und abgeschlossen" });
+      if (item.status === "running" || item.status === "queued") {
+        return reply.code(409).send({
+          error:
+            "Vorgang wird gerade bearbeitet — Dateien anhängen ist während eines Laufs gesperrt",
+        });
+      }
+
+      if (!request.headers["content-type"]?.includes("multipart/form-data")) {
+        return reply.code(400).send({ error: "multipart/form-data mit Dateien erforderlich" });
+      }
+      const sources: Array<{ filename: string; data: Buffer }> = [];
+      for await (const part of request.parts()) {
+        if (part.type === "file") {
+          sources.push({
+            filename: part.filename || `file-${sources.length + 1}`,
+            data: await part.toBuffer(),
+          });
+        }
+      }
+      if (sources.length === 0) {
+        return reply.code(400).send({ error: "mindestens eine Datei erforderlich" });
+      }
+
+      const result = await services.items.appendFiles(itemId, sources, request.user!.id);
+      if (!result.ok) return reply.code(409).send({ error: result.reason });
+      services.ws.broadcast(itemId, { type: "files_appended", item_id: itemId });
+      const ingest = services.items.ingestData(itemId);
+      return {
+        ...services.items.getItem(itemId)!,
+        manifest: ingest?.bundle.manifest ?? [],
+        documents: (ingest?.bundle.docs ?? []).map((d) => ({
+          docId: d.docId,
+          filename: d.filename,
+          type: d.type,
+          sections: d.sections.map((s) => s.name),
+          notes: d.notes,
+        })),
+      };
+    },
+  );
 
   // ---- items ----------------------------------------------------------------
   app.get("/api/v1/items", { preHandler: guards.requireUser("clerk") }, async (request) => {

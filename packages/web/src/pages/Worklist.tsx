@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, type User, type WorkItem } from "../api.ts";
 import { useAuth } from "../auth.tsx";
-import { ConfirmDialog } from "../components/Dialog.tsx";
+import { ConfirmDialog, PromptDialog } from "../components/Dialog.tsx";
 import { showToast } from "../components/Toast.tsx";
 import { ItemWorkspace } from "./ItemWorkspace.tsx";
 
@@ -198,6 +198,21 @@ export function WorklistPage() {
       });
   };
 
+  // Manual creation: an empty Vorgang with a name, documents appended later.
+  const [createOpen, setCreateOpen] = useState(false);
+  const createEmpty = (title: string) => {
+    const name = title.trim();
+    if (!name) return;
+    api
+      .createEmptyItem(name)
+      .then((item) => {
+        setCreateOpen(false);
+        refresh();
+        openItem(item.id);
+      })
+      .catch((err: Error) => showToast(err.message));
+  };
+
   return (
     <div className="split-layout">
       <div className="pane list-pane">
@@ -212,6 +227,13 @@ export function WorklistPage() {
             onChange={(e) => upload(e.target.files)}
             style={{ display: "none" }}
           />
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            title="Leeren Vorgang manuell anlegen"
+          >
+            Neu
+          </button>
           <button
             type="button"
             className="primary"
@@ -369,6 +391,16 @@ export function WorklistPage() {
             </p>
           )}
         </div>
+
+        <PromptDialog
+          open={createOpen}
+          title="Neuer Vorgang"
+          label="Bezeichnung"
+          placeholder="z. B. Nachtrag AZ 4711 — Rechnung März"
+          submitLabel="Anlegen"
+          onSubmit={createEmpty}
+          onCancel={() => setCreateOpen(false)}
+        />
       </div>
 
       <div className="detail-host">

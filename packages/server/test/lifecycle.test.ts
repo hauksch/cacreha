@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -45,8 +45,10 @@ function validIff(): import("../../domain/src/iff.ts").Iff {
   return validIffDocument("");
 }
 
+let dataDir: string;
+
 beforeEach(async () => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), "cch-lifecycle-test-"));
+  dataDir = mkdtempSync(path.join(tmpdir(), "cch-lifecycle-test-"));
   const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
 
   faux = fauxProvider({ models: [{ id: "case-agent-mock" }] });
@@ -74,6 +76,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close();
+  rmSync(dataDir, { recursive: true, force: true });
 });
 
 async function createEmlItem(cookie: string): Promise<string> {
@@ -169,6 +172,118 @@ describe("intake and assignment", () => {
     expect(res.statusCode).toBe(201);
     expect((res.json() as { assigned_user_id: string | null }).assigned_user_id).toBeNull();
     expect((res.json() as { source: string }).source).toBe("api");
+  });
+
+  it("creates empty work items manually and appends documents later", async () => {
+    // Manual creation without files.
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/items",
+      headers: authed(clerkCookie),
+      payload: { title: "Manueller Nachtrag AZ 4711" },
+    });
+    expect(created.statusCode).toBe(201);
+    const empty = created.json() as { id: string; status: string; attachment_types: string[] };
+    expect(empty.status).toBe("new");
+    expect(empty.attachment_types).toEqual([]);
+
+    // Without a title and without files the intake refuses.
+    const rejected = await app.inject({
+      method: "POST",
+      url: "/api/v1/items",
+      headers: authed(clerkCookie),
+      payload: {},
+    });
+    expect(rejected.statusCode).toBe(400);
+
+    // Append a document: numbering continues past existing roots (doc-0001…).
+    const { makePdf } = await import("../../ingest/test/fixtures.ts");
+    const pdf = await makePdf(["Nachgereicht: Rechnung RE-2026-555 Mandant 4711"]);
+    const boundary = "append-boundary";
+    const body = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="nachtrag.pdf"\r\nContent-Type: application/pdf\r\n\r\n`,
+      ),
+      pdf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const append = await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${empty.id}/files`,
+      headers: {
+        ...authed(clerkCookie),
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body,
+    });
+    expect(append.statusCode).toBe(200);
+    const appended = append.json() as {
+      status: string;
+      documents: Array<{ docId: string; filename: string; type: string }>;
+    };
+    expect(appended.status).toBe("preparsed");
+    expect(appended.documents).toHaveLength(1);
+    // Empty item: the appended doc IS the first root (doc-0000); an item with
+    // existing roots continues numbering (see the second append below).
+    expect(appended.documents[0]?.docId).toBe("doc-0000");
+    expect(appended.documents[0]?.filename).toBe("nachtrag.pdf");
+
+    // The appended document is served (content + numbering preserved).
+    const content = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${empty.id}/files/doc-0000/content`,
+      headers: authed(clerkCookie),
+    });
+    expect(content.statusCode).toBe(200);
+    expect(content.headers["content-type"]).toBe("application/pdf");
+
+    // A second append continues the numbering (doc-0002).
+    const pdf2 = await makePdf(["Zweites Nachreich: RE-2026-556 Mandant 4711"]);
+    const body2 = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="nachtrag2.pdf"\r\nContent-Type: application/pdf\r\n\r\n`,
+      ),
+      pdf2,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const append2 = await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${empty.id}/files`,
+      headers: {
+        ...authed(clerkCookie),
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body2,
+    });
+    expect(append2.statusCode).toBe(200);
+    expect(
+      (append2.json() as { documents: Array<{ docId: string }> }).documents.map((d) => d.docId),
+    ).toEqual(["doc-0000", "doc-0001"]);
+
+    // Guard: an unassigned clerk (ben) may not append to anna's item.
+    const denied = await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${empty.id}/files`,
+      headers: {
+        ...authed(clerk2Cookie),
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body,
+    });
+    expect(denied.statusCode).toBe(403);
+
+    // Guard: exported items refuse appends.
+    services.items.setStatus(empty.id, "exported");
+    const onExported = await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${empty.id}/files`,
+      headers: {
+        ...authed(clerkCookie),
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body,
+    });
+    expect(onExported.statusCode).toBe(409);
   });
 
   it("teamleader reassigns; clerks cannot assign others' items", async () => {

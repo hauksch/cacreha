@@ -226,6 +226,11 @@ export const api = {
     request<{ ok: true }>("POST", `/api/v1/items/${id}/assign`, { user_id: userId }),
   deleteItem: (id: string) => request<{ ok: true }>("DELETE", `/api/v1/items/${id}?confirm=true`),
   upload: (form: FormData) => request<WorkItem>("POST", "/api/v1/items", form, true),
+  /** Manual creation: an empty work item with only a title. */
+  createEmptyItem: (title: string) => request<WorkItem>("POST", "/api/v1/items", { title }),
+  /** Appends documents to an existing work item. */
+  appendFiles: (id: string, form: FormData) =>
+    request<WorkItem>("POST", `/api/v1/items/${id}/files`, form, true),
   exportZip: (allReady: boolean, itemIds?: string[]) =>
     request<Response>("POST", "/api/v1/export", { all_ready: allReady, item_ids: itemIds }, true),
   usersDetailed: () =>

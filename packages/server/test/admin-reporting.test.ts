@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -25,8 +25,10 @@ function authed(cookie: string): Record<string, string> {
   return { cookie: `cch_session=${cookie}`, ...csrf };
 }
 
+let dataDir: string;
+
 beforeEach(async () => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), "cch-admin-test-"));
+  dataDir = mkdtempSync(path.join(tmpdir(), "cch-admin-test-"));
   const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
   const bootstrap = createAppServices(config, {
     runExecutor: {
@@ -49,6 +51,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close();
+  rmSync(dataDir, { recursive: true, force: true });
 });
 
 describe("user management", () => {

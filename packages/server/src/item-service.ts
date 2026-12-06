@@ -164,7 +164,7 @@ export class ItemService {
     const attachmentTypes = [...new Set(bundle.manifest.map((m) => m.type))];
     this.#db.sqlite
       .prepare(
-        "UPDATE work_items SET metadata = ?, attachment_types = ?, status = 'preparsed', updated_at = ? WHERE id = ?",
+        "UPDATE work_items SET metadata = ?, attachment_types = ?, status = ?, updated_at = ? WHERE id = ?",
       )
       .run(
         JSON.stringify({ bundle, metadataSet, report: bundle.report } satisfies {
@@ -173,6 +173,7 @@ export class ItemService {
           report: StBundle["report"];
         }),
         JSON.stringify(attachmentTypes),
+        bundle.docs.length > 0 ? "preparsed" : "new",
         now(),
         itemId,
       );
@@ -184,6 +185,93 @@ export class ItemService {
       `source=${input.source} docs=${bundle.docs.length}`,
     );
     return this.getItem(itemId)!;
+  }
+
+  /**
+   * Appends new source files to an existing item: ingest runs in isolation,
+   * the resulting root documents are re-numbered past the item's existing
+   * docs (doc-0000 → doc-000N including children), and bundle, metadata and
+   * stored files are merged into the item.
+   */
+  async appendFiles(
+    itemId: string,
+    sources: SourceFile[],
+    actorId: string,
+  ): Promise<{ ok: boolean; reason?: string; added?: number }> {
+    const item = this.getItem(itemId);
+    if (!item) return { ok: false, reason: "not found" };
+    if (item.status === "exported") return { ok: false, reason: "exportiert" };
+    if (item.status === "running" || item.status === "queued") {
+      return { ok: false, reason: "läuft — Dateien anhängen ist während eines Laufs gesperrt" };
+    }
+
+    const existing = this.ingestData(itemId)?.bundle ?? {
+      docs: [],
+      manifest: [],
+      report: { status: "ok" as const, docCount: 0, warnings: [], errors: [] },
+    };
+    const rootCount = existing.manifest.filter((m) => /^doc-\d+$/.test(m.docId)).length;
+
+    // Ingest in isolation, then shift the generated root index so the new
+    // documents continue the item's numbering (doc-0003, doc-0003.0001, …).
+    const fresh = await ingestFiles(sources);
+    const offset = `doc-${String(rootCount).padStart(4, "0")}`;
+    const remap = (id: string): string => id.replace(/^doc-0000/, offset);
+    for (const doc of fresh.docs) {
+      doc.docId = remap(doc.docId);
+    }
+    for (const entry of fresh.manifest) {
+      entry.docId = remap(entry.docId);
+      entry.children = entry.children?.map(remap);
+    }
+
+    const merged: StBundle = {
+      docs: [...existing.docs, ...fresh.docs],
+      manifest: [...existing.manifest, ...fresh.manifest],
+      report: {
+        status:
+          fresh.report.status === "failed" && existing.docs.length === 0
+            ? "failed"
+            : fresh.report.errors.length > 0 || existing.report.errors.length > 0
+              ? "partial_ok"
+              : "ok",
+        docCount: existing.report.docCount + fresh.report.docCount,
+        warnings: [...existing.report.warnings, ...fresh.report.warnings],
+        errors: [...existing.report.errors, ...fresh.report.errors],
+      },
+    };
+
+    for (const doc of fresh.docs) {
+      this.#store.addFile({
+        itemId,
+        filename: doc.filename,
+        mime: mimeFor(doc.type, doc.raw),
+        sha256: doc.sha256,
+        data: doc.raw,
+        kind: "extracted",
+        docId: doc.docId,
+      });
+    }
+
+    const metadataSet = buildMetadataSet(merged);
+    const attachmentTypes = [...new Set(merged.manifest.map((m) => m.type))];
+    this.#db.sqlite
+      .prepare(
+        "UPDATE work_items SET metadata = ?, attachment_types = ?, status = 'preparsed', updated_at = ? WHERE id = ?",
+      )
+      .run(
+        JSON.stringify({ bundle: merged, metadataSet, report: merged.report } satisfies {
+          bundle: StBundle;
+          metadataSet: string;
+          report: StBundle["report"];
+        }),
+        JSON.stringify(attachmentTypes),
+        now(),
+        itemId,
+      );
+
+    this.audit(actorId, "item.files-append", itemId, `${fresh.docs.length} docs`);
+    return { ok: true, added: fresh.docs.length };
   }
 
   getItem(itemId: string): WorkItem | undefined {
