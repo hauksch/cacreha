@@ -44,7 +44,12 @@ export async function buildApp(
   services: AppServices,
   config: ServerConfig,
 ): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: {
+      level: config.logLevel,
+      redact: { paths: ["req.headers.cookie", "req.headers.authorization"], censor: "[redacted]" },
+    },
+  });
   await app.register(fastifyCookie);
   await app.register(fastifyMultipart, { limits: { fileSize: 100 * 1024 * 1024, files: 20 } });
   await app.register(fastifyWebsocket);
@@ -54,7 +59,7 @@ export async function buildApp(
   const guards = makeGuards(services);
   const ctx = { services, guards };
 
-  registerAuthRoutes(app, ctx);
+  registerAuthRoutes(app, { ...ctx, cookieSecure: config.cookieSecure });
   registerItemRoutes(app, ctx);
   registerFileRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
@@ -62,6 +67,13 @@ export async function buildApp(
   registerReportingRoutes(app, ctx);
   registerExportRoutes(app, ctx);
   registerWsRoute(app, ctx);
+
+  // Liveness: no auth, no data — safe for load balancers and uptime checks.
+  app.get("/healthz", async () => ({
+    status: "ok",
+    version: process.env.npm_package_version ?? "dev",
+    uptime_s: Math.round(process.uptime()),
+  }));
 
   // ---- static web + SPA fallback ---------------------------------------------
   if (config.webDistDir) {

@@ -103,8 +103,16 @@ describe("user management", () => {
     });
     expect(loginAfterDisable.statusCode).toBe(401);
 
-    // api key rotation for the system user: old key invalid, new key works
-    const oldKey = services.auth.apiKeyFor(mailer.id)!;
+    // api key rotation for the system user: old key invalid, new key works.
+    // Keys are stored hashed, so the plaintext is only available from the
+    // rotation response — rotate once up front to capture the current key.
+    const initial = await app.inject({
+      method: "POST",
+      url: `/api/v1/users/${mailer.id}/api-key`,
+      headers: authed(admin),
+    });
+    expect(initial.statusCode).toBe(200);
+    const oldKey = (initial.json() as { key: string }).key;
     const rotate = await app.inject({
       method: "POST",
       url: `/api/v1/users/${mailer.id}/api-key`,

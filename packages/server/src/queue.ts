@@ -16,13 +16,15 @@ export class QueueService {
   readonly #db: Db;
   readonly #items: ItemService;
   readonly #runs: RunService;
+  readonly #maxConcurrent: number;
   #timer: ReturnType<typeof setInterval> | null = null;
   #active = 0;
 
-  constructor(db: Db, items: ItemService, runs: RunService) {
+  constructor(db: Db, items: ItemService, runs: RunService, maxConcurrent = Infinity) {
     this.#db = db;
     this.#items = items;
     this.#runs = runs;
+    this.#maxConcurrent = maxConcurrent;
   }
 
   enqueueRun(itemId: string, userId: string | null): string | { error: string } {
@@ -48,6 +50,9 @@ export class QueueService {
 
   async tick(concurrency: number): Promise<void> {
     while (this.#active < concurrency) {
+      // Share the global run budget with directly started runs: never claim a
+      // job when the cap is already reached (the job stays queued).
+      if (this.#runs.activeRunIds().length >= this.#maxConcurrent) return;
       const job = this.#db.sqlite
         .prepare(
           "SELECT id, payload_json FROM queue_jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1",

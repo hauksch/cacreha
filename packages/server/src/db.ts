@@ -159,6 +159,12 @@ const MIGRATIONS: string[] = [
   ALTER TABLE tool_calls ADD COLUMN args_summary TEXT;
   ALTER TABLE tool_calls ADD COLUMN created_at TEXT;
   `,
+
+  // 004 — API keys are stored as SHA-256 hashes, never plaintext. Existing
+  // plaintext keys are re-hashed at boot (see AuthService#migrateApiKeys).
+  `
+  ALTER TABLE users ADD COLUMN api_key_hash TEXT;
+  `,
 ];
 
 export class Db {

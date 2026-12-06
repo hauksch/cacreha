@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url";
 import { buildApp } from "../app.ts";
 import { loadConfig } from "../config.ts";
 import { createZaiInferenceExecutor } from "../inference/zai-executor.ts";
+import type { RunExecutor } from "../run-service.ts";
 import { createAppServices } from "../services.ts";
 import { DemoExecutor } from "./demo-executor.ts";
-import { buildDemoScripts } from "./scripts.ts";
+import { buildDemoScripts, type DemoScript } from "./scripts.ts";
 import { DEMO_ACCOUNTS, seedDemo } from "./seed.ts";
 
 const CHEATSHEET = `
@@ -60,9 +61,9 @@ async function main(): Promise<void> {
   // --inference-demo: runs execute against the real model (z.ai glm-5.3-flash,
   // high reasoning). The API key is read from the secrets file at startup;
   // contents are never logged.
-  let runExecutor;
+  let runExecutor: RunExecutor | undefined;
   let demoExecutor: DemoExecutor | undefined;
-  let demoScripts;
+  let demoScripts: Record<string, DemoScript> | undefined;
   if (inferenceDemo) {
     const keyFile =
       process.env.CCH_API_KEY_FILE ?? path.join(repoRoot, "secrets", "zai-anthropic.key");

@@ -65,6 +65,7 @@ export function LoginPage() {
                 <tr key={a.name}>
                   <td>
                     <button
+                      type="button"
                       onClick={() => {
                         setName(a.name);
                         setPassword(a.password);

@@ -49,6 +49,7 @@ export function ReportingPage() {
     loadOverview();
   }, [loadOverview]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one-shot mount load; selectedExperiment is only defaulted when unset
   useEffect(() => {
     api
       .experiments()
@@ -58,7 +59,6 @@ export function ReportingPage() {
         if (list.length > 0 && !selectedExperiment) setSelectedExperiment(list[0]!.id);
       })
       .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -148,7 +148,11 @@ export function ReportingPage() {
               </option>
             ))}
           </select>
-          {report && <button onClick={() => exportExperimentCsv(report)}>CSV exportieren</button>}
+          {report && (
+            <button type="button" onClick={() => exportExperimentCsv(report)}>
+              CSV exportieren
+            </button>
+          )}
         </div>
 
         {report && (

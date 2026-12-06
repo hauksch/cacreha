@@ -112,6 +112,8 @@ export interface RunServiceOptions {
   demoScripts?: Record<string, DemoScriptEntry>;
   /** ms before a scripted reply answers `ask_user` (0/undefined = presenter only). */
   demoAutoAnswerMs?: number;
+  /** Hard cap on simultaneously executing runs (token-budget guard). */
+  maxConcurrentRuns?: number;
 }
 
 /**
@@ -127,6 +129,8 @@ export class RunService {
   readonly #options: RunServiceOptions;
   readonly #pendingQuestions = new Map<string, PendingQuestion>();
   readonly #completionWaiters = new Map<string, () => void>();
+  /** Run ids currently executing (concurrency cap + graceful shutdown). */
+  readonly #activeRuns = new Set<string>();
 
   constructor(
     db: Db,
@@ -195,6 +199,11 @@ export class RunService {
     return this.#options.demoScripts[key];
   }
 
+  /** Run ids currently executing (empty when idle — used at shutdown). */
+  activeRunIds(): string[] {
+    return [...this.#activeRuns];
+  }
+
   async startRun(itemId: string, userId: string | null): Promise<string | { error: string }> {
     const item = this.#items.getItem(itemId);
     if (!item) return { error: "not found" };
@@ -202,6 +211,9 @@ export class RunService {
       return { error: "a run is already active" };
     if (item.status === "exported")
       return { error: "Vorgang ist bereits exportiert und abgeschlossen" };
+    const max = this.#options.maxConcurrentRuns;
+    if (max !== undefined && this.#activeRuns.size >= max)
+      return { error: `maximale parallele Läufe erreicht (${max}) — bitte kurz warten` };
     const ingest = this.#items.ingestData(itemId);
     if (!ingest) return { error: "item has no ingest data" };
 
@@ -304,6 +316,7 @@ export class RunService {
     const runExecutor = executor ?? this.#executor;
     const autoAnswerMs = this.#options.demoAutoAnswerMs ?? 0;
     const itemId = item.id;
+    this.#activeRuns.add(runId);
     this.#items.setStatus(itemId, "running");
     this.#broadcaster(itemId, { type: "run_running", item_id: itemId, run_id: runId });
 
@@ -442,6 +455,7 @@ export class RunService {
         onEvent,
       });
     } finally {
+      this.#activeRuns.delete(runId);
       for (const [, p] of pendingAsk) {
         if (p.timer) clearTimeout(p.timer);
         p.resolve("(run ended while awaiting reply)");

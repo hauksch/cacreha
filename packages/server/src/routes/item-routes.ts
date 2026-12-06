@@ -99,6 +99,8 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
         return reply.code(409).send({ error: "Vorgang ist exportiert und abgeschlossen" });
       const { content, message_id } = request.body as { content?: string; message_id?: string };
       if (!content) return reply.code(400).send({ error: "content required" });
+      if (content.length > 8000)
+        return reply.code(400).send({ error: "Nachricht zu lang (maximal 8000 Zeichen)" });
       if (message_id) {
         const ok = services.runs.answerQuestion(itemId, message_id, content);
         if (!ok) return reply.code(409).send({ error: "question no longer pending" });

@@ -94,8 +94,10 @@ export function createAppServices(
     demoExecutor: opts.demoExecutor,
     demoScripts: opts.demoScripts,
     demoAutoAnswerMs: opts.demoAutoAnswerMs,
+    // Demo runs are scripted (no token cost) — the budget guard is prod-only.
+    maxConcurrentRuns: config.demo ? undefined : config.maxConcurrentRuns,
   });
-  const queue = new QueueService(db, items, runs);
+  const queue = new QueueService(db, items, runs, config.maxConcurrentRuns);
   const exporter = new ExportService(db, items, configService);
 
   const services: AppServices = {

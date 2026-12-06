@@ -207,6 +207,7 @@ export function WorklistPage() {
             style={{ display: "none" }}
           />
           <button
+            type="button"
             className="primary"
             onClick={() => fileInput.current?.click()}
             disabled={uploading}
@@ -214,6 +215,7 @@ export function WorklistPage() {
             {uploading ? "Lädt hoch…" : "Upload"}
           </button>
           <button
+            type="button"
             onClick={startAllMine}
             disabled={busy || mineStartable === 0}
             title="Agent für alle eigenen startbaren Vorgänge starten"
@@ -221,6 +223,7 @@ export function WorklistPage() {
             Meine starten ({mineStartable})
           </button>
           <button
+            type="button"
             onClick={() =>
               api
                 .exportZip(true)
@@ -258,12 +261,13 @@ export function WorklistPage() {
                       </option>
                     ))}
                 </select>
-                <button disabled={busy} onClick={() => bulkAssign(null)}>
+                <button type="button" disabled={busy} onClick={() => bulkAssign(null)}>
                   Zuweisung lösen
                 </button>
               </>
             )}
             <button
+              type="button"
               className="danger"
               disabled={busy || !allSelectedUnassigned}
               onClick={bulkDelete}
@@ -276,13 +280,16 @@ export function WorklistPage() {
               Löschen
             </button>
             <button
+              type="button"
               className="primary"
               disabled={busy || !selectedItems.some(startable)}
               onClick={bulkStart}
             >
               Agenten starten
             </button>
-            <button onClick={() => setChecked(new Set())}>Abwählen</button>
+            <button type="button" onClick={() => setChecked(new Set())}>
+              Abwählen
+            </button>
           </div>
         )}
 

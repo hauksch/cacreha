@@ -58,15 +58,29 @@ in logs, metadata, or aggregates — the purge is tested.
   rectified → accepted
 - server integration tests over HTTP (auth/roles, assignment rules, full
   run → sign-off → export lifecycle, monitoring aggregates)
+- production behaviors: hashed API keys, login rate limiting, crash recovery,
+  run-concurrency cap, message caps, health endpoint
 
-## Known v1 limitations (deferred)
+`npm run verify` runs the full gate (typecheck + lint + tests + build). An additional
+cost-gated eval against the real LLM exists: `npm run e2e:ai`.
 
-- The export XML is a documented placeholder ([docs/contracts/export-xml.md](./docs/contracts/export-xml.md));
-  the real proprietary format replaces only the `SerializerAdapter`.
-- OCR ships behind the `OcrProvider` interface (`tesseract.js`, optional install);
-  PDF page rasterization is not wired in v1 — scanned PDFs are flagged `needs_ocr`
-  and the agent asks the user instead.
+## Production
+
+Deployment, environment variables, backups, shutdown behavior, crash recovery and
+security notes are collected in [docs/operations.md](./docs/operations.md). Short form:
+single-node process (`npm start`), `CCH_ADMIN_PASSWORD` on first boot, model configured
+in Verwaltung, `npm run db:backup` on a timer, `/healthz` for liveness, SIGTERM triggers
+a graceful shutdown with bounded wait for active runs; crashed runs are recovered at the
+next boot.
+
+## Known limitations (deferred)
+
+- The export XML adapter ships as a documented placeholder plus an admin-configurable
+  conversion script with XSD test suite ([docs/operations.md](./docs/operations.md),
+  Verwaltung → Export-Format); direct push into the Fachanwendung is not implemented.
 - The review UI shows the accepted IFF read-only; user-side IFF editing (and the
   edit-distance metric it enables) is deferred — correction counts per run are the
   current A/B signal.
-- Audio intake (voicemail transcription) is out of scope for v1.
+- Audio intake (voicemail transcription) is out of scope.
+- SSO/LDAP login is not implemented (local users + system API keys only); PostgreSQL
+  behind the same repository boundaries is a planned swap once multi-node is needed.

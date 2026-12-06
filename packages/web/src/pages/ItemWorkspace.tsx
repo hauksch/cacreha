@@ -168,10 +168,6 @@ export function ItemWorkspace({
     return close;
   }, [itemId, refresh, onChanged]);
 
-  useEffect(() => {
-    chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight });
-  }, [messages, events, submissions]);
-
   // A question is pending when the item waits for the user and no answer
   // follows the latest question message.
   const questionIndex = messages.map((m) => m.kind).lastIndexOf("question");
@@ -262,6 +258,7 @@ export function ItemWorkspace({
     return entries;
   }, [messages, submissions, toolCalls]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reacts to stream/event changes (scroll to newest entry), not the values themselves
   useEffect(() => {
     chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight });
   }, [stream, events]);
@@ -321,7 +318,7 @@ export function ItemWorkspace({
       <div className="chat-pane">
         <div className="panel">
           <div className="right">
-            <button className="icon" onClick={onClose} title="Schließen">
+            <button type="button" className="icon" onClick={onClose} title="Schließen">
               ✕
             </button>
             <strong>{item?.title ?? "…"}</strong>
@@ -337,17 +334,17 @@ export function ItemWorkspace({
               </a>
             )}
             {canWork && item && RUNNABLE.has(item.status) && (
-              <button className="primary" onClick={startRun}>
+              <button type="button" className="primary" onClick={startRun}>
                 Agent starten
               </button>
             )}
             {canWork && item?.status === "awaiting_signoff" && (
-              <button className="primary" onClick={signOff}>
+              <button type="button" className="primary" onClick={signOff}>
                 Freigeben
               </button>
             )}
             {canWork && item?.status === "ready_for_export" && (
-              <button className="danger" onClick={revokeSignOff}>
+              <button type="button" className="danger" onClick={revokeSignOff}>
                 Freigabe widerrufen
               </button>
             )}
@@ -387,7 +384,7 @@ export function ItemWorkspace({
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && send()}
               />
-              <button className="primary" onClick={send}>
+              <button type="button" className="primary" onClick={send}>
                 Senden
               </button>
             </div>

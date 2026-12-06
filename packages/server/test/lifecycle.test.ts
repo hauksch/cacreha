@@ -151,13 +151,12 @@ describe("intake and assignment", () => {
     );
 
     const keyUser = services.auth.createUser("mailer", "system");
-    const apiKeyRow = services.db.sqlite
-      .prepare("SELECT api_key FROM users WHERE id = ?")
-      .get(keyUser.id) as { api_key: string };
+    // Keys are stored hashed; the plaintext is only returned at rotation.
+    const apiKey = services.auth.rotateApiKey(keyUser.id)!;
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/items",
-      headers: { authorization: `Bearer ${apiKeyRow.api_key}` },
+      headers: { authorization: `Bearer ${apiKey}` },
       payload: {
         files: [
           {
@@ -200,13 +199,11 @@ describe("intake and assignment", () => {
     await createEmlItem(clerkCookie); // anna's item
     const ben = services.auth.listUsers().find((u) => u.name === "ben")!;
     const keyUser = services.auth.createUser("mailer2", "system");
-    const apiKeyRow = services.db.sqlite
-      .prepare("SELECT api_key FROM users WHERE id = ?")
-      .get(keyUser.id) as { api_key: string };
+    const apiKey = services.auth.rotateApiKey(keyUser.id)!;
     await app.inject({
       method: "POST",
       url: "/api/v1/items",
-      headers: { authorization: `Bearer ${apiKeyRow.api_key}` },
+      headers: { authorization: `Bearer ${apiKey}` },
       payload: {
         files: [
           {

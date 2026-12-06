@@ -1,7 +1,16 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
-    "includes": ["packages/**", "scripts/**", "docs/**", "*.json", "*.md"]
+    "includes": [
+      "packages/**",
+      "!packages/web/dist",
+      "!**/dist",
+      "!**/node_modules",
+      "scripts/**",
+      "docs/**",
+      "*.json",
+      "*.md"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -12,7 +21,15 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true
+      "preset": "recommended",
+      "a11y": {
+        "useKeyWithClickEvents": "warn",
+        "noStaticElementInteractions": "warn",
+        "noAutofocus": "warn"
+      },
+      "suspicious": {
+        "noArrayIndexKey": "warn"
+      }
     }
   },
   "overrides": [

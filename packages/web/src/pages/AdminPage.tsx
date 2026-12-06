@@ -64,6 +64,7 @@ export function AdminPage() {
       <div className="panel tabs">
         {visibleTabs.map((t) => (
           <button
+            type="button"
             key={t.key}
             className={t.key === tab ? "primary" : ""}
             onClick={() => setTab(t.key)}
@@ -171,6 +172,7 @@ function UsersTab() {
               <td className="kv">{new Date(u.created_at).toLocaleDateString("de-DE")}</td>
               <td className="right">
                 <button
+                  type="button"
                   onClick={() => {
                     const password = window.prompt(`Neues Passwort für ${u.name}:`);
                     if (password) void patch(u.id, { password });
@@ -179,9 +181,12 @@ function UsersTab() {
                   Passwort
                 </button>
                 {u.role === "system" && (
-                  <button onClick={() => void rotate(u.id)}>API-Key rotieren</button>
+                  <button type="button" onClick={() => void rotate(u.id)}>
+                    API-Key rotieren
+                  </button>
                 )}
                 <button
+                  type="button"
                   className="danger"
                   onClick={() => void patch(u.id, { disabled: !u.disabled })}
                 >
@@ -332,8 +337,11 @@ function ClientsTab() {
               <td>{c.name}</td>
               <td className="kv">{JSON.stringify(c.settings)}</td>
               <td className="right">
-                <button onClick={() => setEditing(c)}>Bearbeiten</button>
+                <button type="button" onClick={() => setEditing(c)}>
+                  Bearbeiten
+                </button>
                 <button
+                  type="button"
                   className="danger"
                   onClick={() => {
                     if (window.confirm(`Mandant ${c.clientno} löschen?`)) {
@@ -415,7 +423,7 @@ function ConfigTab() {
             style={{ width: 80 }}
           />
         </label>
-        <button className="primary" onClick={saveRetention}>
+        <button type="button" className="primary" onClick={saveRetention}>
           Speichern
         </button>
       </div>
@@ -470,6 +478,7 @@ function ConfigTab() {
               </td>
               <td>
                 <button
+                  type="button"
                   className="danger"
                   onClick={() => setCodes((prev) => prev.filter((_, j) => j !== i))}
                 >
@@ -482,6 +491,7 @@ function ConfigTab() {
       </table>
       <div className="right" style={{ marginTop: 10 }}>
         <button
+          type="button"
           onClick={() =>
             setCodes((prev) => [
               ...prev,
@@ -491,7 +501,7 @@ function ConfigTab() {
         >
           Zeile hinzufügen
         </button>
-        <button className="primary" onClick={saveCodes}>
+        <button type="button" className="primary" onClick={saveCodes}>
           Alle Codes speichern
         </button>
       </div>
@@ -583,7 +593,7 @@ function SettingsTab() {
               ))}
             </select>
           </label>
-          <button className="primary" onClick={saveAi}>
+          <button type="button" className="primary" onClick={saveAi}>
             Speichern
           </button>
         </div>
@@ -611,6 +621,7 @@ function SettingsTab() {
                 </td>
                 <td>
                   <button
+                    type="button"
                     className="danger"
                     onClick={() => {
                       const next = { ...ai.baseUrls };
@@ -638,6 +649,7 @@ function SettingsTab() {
             style={{ minWidth: 280 }}
           />
           <button
+            type="button"
             onClick={() => {
               if (!newBaseUrlProvider) return;
               setAi({ ...ai, baseUrls: { ...ai.baseUrls, [newBaseUrlProvider]: newBaseUrl } });
@@ -649,7 +661,7 @@ function SettingsTab() {
           </button>
         </div>
         <div className="right" style={{ marginTop: 8 }}>
-          <button className="primary" onClick={saveAi}>
+          <button type="button" className="primary" onClick={saveAi}>
             Alles speichern
           </button>
           {status && <span className="kv">{status}</span>}
@@ -666,7 +678,9 @@ function SettingsTab() {
           {systemUsers.map((u) => (
             <li key={u.id}>
               <strong>{u.name}</strong> <span className="kv">(system)</span>
-              <button onClick={() => void rotateKey(u.id, u.name)}>API-Key rotieren</button>
+              <button type="button" onClick={() => void rotateKey(u.id, u.name)}>
+                API-Key rotieren
+              </button>
             </li>
           ))}
           {systemUsers.length === 0 && <li className="muted">Keine system-Benutzer vorhanden.</li>}
@@ -751,12 +765,12 @@ function PromptPreview({ override }: { override: string }) {
     <details style={{ marginTop: 8 }}>
       <summary>Prompt-Vorschau (leerer Override = Standard-Prompt)</summary>
       {prompt === null ? (
-        <button onClick={load} disabled={busy}>
+        <button type="button" onClick={load} disabled={busy}>
           {busy ? "berechnet…" : "Vorschau berechnen"}
         </button>
       ) : (
         <div>
-          <button onClick={load} disabled={busy}>
+          <button type="button" onClick={load} disabled={busy}>
             Neu berechnen
           </button>
           <pre className="json" style={{ maxHeight: 420, overflow: "auto" }}>
@@ -870,7 +884,9 @@ function ExportTab() {
         </p>
         <div className="right wrap">
           <span className="badge">Aktiv: {activeLabel}</span>
-          <button onClick={() => setScript(SAMPLE_ADAPTER_SCRIPT)}>Beispielskript einfügen</button>
+          <button type="button" onClick={() => setScript(SAMPLE_ADAPTER_SCRIPT)}>
+            Beispielskript einfügen
+          </button>
           <label className="kv">
             Skript laden (.js):
             <input
@@ -887,10 +903,12 @@ function ExportTab() {
               onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0], setXsd)}
             />
           </label>
-          <button className="primary" onClick={save}>
+          <button type="button" className="primary" onClick={save}>
             Speichern &amp; aktivieren
           </button>
-          <button onClick={runTests}>Testsuite ausführen</button>
+          <button type="button" onClick={runTests}>
+            Testsuite ausführen
+          </button>
         </div>
         <label className="kv" style={{ display: "block", marginTop: 8 }}>
           Bezeichnung (erscheint im Export-Manifest):
@@ -1076,7 +1094,7 @@ function ExperimentsTab() {
         <div className="right wrap">
           <h4 style={{ margin: 0 }}>Experimente</h4>
           <span className="spacer" style={{ flex: 1 }} />
-          <button className="primary" onClick={newExperiment}>
+          <button type="button" className="primary" onClick={newExperiment}>
             Neues Experiment
           </button>
         </div>
@@ -1107,11 +1125,16 @@ function ExperimentsTab() {
                 <td className="kv">{e.variants.map((v) => `${v.key} (${v.weight})`).join(", ")}</td>
                 <td className="right" onClick={(ev) => ev.stopPropagation()}>
                   {["active", "paused", "done"].map((s) => (
-                    <button key={s} disabled={e.status === s} onClick={() => setStatusFor(e.id, s)}>
+                    <button
+                      type="button"
+                      key={s}
+                      disabled={e.status === s}
+                      onClick={() => setStatusFor(e.id, s)}
+                    >
                       {s}
                     </button>
                   ))}
-                  <button className="danger" onClick={() => remove(e.id)}>
+                  <button type="button" className="danger" onClick={() => remove(e.id)}>
                     Löschen
                   </button>
                 </td>
@@ -1213,6 +1236,7 @@ function ExperimentsTab() {
             </div>
           ))}
           <button
+            type="button"
             onClick={() =>
               setDrafts((prev) =>
                 prev.map((d) =>
@@ -1238,7 +1262,7 @@ function ExperimentsTab() {
             Variante hinzufügen
           </button>
           <div className="right" style={{ marginTop: 10 }}>
-            <button className="primary" onClick={save}>
+            <button type="button" className="primary" onClick={save}>
               Experiment speichern
             </button>
             <span className="kv">{status}</span>

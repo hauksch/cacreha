@@ -31,7 +31,7 @@ export function IffReview({ iffJson }: { iffJson: string }) {
     <div>
       <h4>
         Fallübersicht ({iff.cases.length} Fall/Fälle){" "}
-        <button onClick={() => setCollapsed(!collapsed)}>
+        <button type="button" onClick={() => setCollapsed(!collapsed)}>
           {collapsed ? "anzeigen" : "einklappen"}
         </button>
       </h4>

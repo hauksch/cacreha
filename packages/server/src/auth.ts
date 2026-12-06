@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { Db } from "./db.ts";
 
 export type Role = "admin" | "teamleader" | "clerk" | "system";
@@ -15,6 +15,12 @@ function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
   const hash = scryptSync(password, salt, 64).toString("hex");
   return `scrypt:${salt}:${hash}`;
+}
+
+/** API keys are high-entropy, so a plain SHA-256 lookup is safe — and the
+    plaintext is never persisted (rotateApiKey returns it exactly once). */
+function hashApiKey(key: string): string {
+  return createHash("sha256").update(key).digest("hex");
 }
 
 function verifyPassword(password: string, stored: string): boolean {
@@ -34,20 +40,34 @@ export class AuthService {
 
   constructor(db: Db) {
     this.#db = db;
+    this.#migrateApiKeys();
+  }
+
+  /** Pre-004 databases stored API keys in plaintext: hash and clear them. */
+  #migrateApiKeys(): void {
+    const legacy = this.#db.sqlite
+      .prepare("SELECT id, api_key FROM users WHERE api_key IS NOT NULL AND api_key_hash IS NULL")
+      .all() as Array<{ id: string; api_key: string }>;
+    for (const row of legacy) {
+      this.#db.sqlite
+        .prepare("UPDATE users SET api_key_hash = ?, api_key = NULL WHERE id = ?")
+        .run(hashApiKey(row.api_key), row.id);
+    }
   }
 
   createUser(name: string, role: Role, password?: string): User {
     const userId = id("usr");
+    const apiKey = role === "system" ? hashApiKey(`cch_${randomBytes(24).toString("hex")}`) : null;
     this.#db.sqlite
       .prepare(
-        "INSERT INTO users (id, name, role, password_hash, api_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO users (id, name, role, password_hash, api_key_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       )
       .run(
         userId,
         name,
         role,
         password ? hashPassword(password) : null,
-        role === "system" ? `cch_${randomBytes(24).toString("hex")}` : null,
+        apiKey,
         new Date().toISOString(),
       );
     return { id: userId, name, role };
@@ -88,8 +108,12 @@ export class AuthService {
     if (authorizationHeader?.startsWith("Bearer ")) {
       const key = authorizationHeader.slice(7).trim();
       const row = this.#db.sqlite
-        .prepare("SELECT id, name, role, disabled FROM users WHERE api_key = ? AND role = 'system'")
-        .get(key) as { id: string; name: string; role: Role; disabled: number } | undefined;
+        .prepare(
+          "SELECT id, name, role, disabled FROM users WHERE api_key_hash = ? AND role = 'system'",
+        )
+        .get(hashApiKey(key)) as
+        | { id: string; name: string; role: Role; disabled: number }
+        | undefined;
       if (row && !row.disabled) return { id: row.id, name: row.name, role: "system" };
       return null;
     }
@@ -141,7 +165,7 @@ export class AuthService {
     return (
       this.#db.sqlite
         .prepare(
-          "SELECT id, name, role, disabled, password_hash IS NOT NULL AS has_password, api_key IS NOT NULL AS has_api_key, created_at FROM users ORDER BY created_at, name",
+          "SELECT id, name, role, disabled, password_hash IS NOT NULL AS has_password, api_key_hash IS NOT NULL AS has_api_key, created_at FROM users ORDER BY created_at, name",
         )
         .all() as Array<{
         id: string;
@@ -197,15 +221,18 @@ export class AuthService {
       | undefined;
     if (!user || user.role !== "system") return undefined;
     const key = `cch_${randomBytes(24).toString("hex")}`;
-    this.#db.sqlite.prepare("UPDATE users SET api_key = ? WHERE id = ?").run(key, userId);
+    this.#db.sqlite
+      .prepare("UPDATE users SET api_key_hash = ?, api_key = NULL WHERE id = ?")
+      .run(hashApiKey(key), userId);
     return key;
   }
 
-  apiKeyFor(userId: string): string | undefined {
-    const row = this.#db.sqlite.prepare("SELECT api_key FROM users WHERE id = ?").get(userId) as
-      | { api_key: string | null }
-      | undefined;
-    return row?.api_key ?? undefined;
+  /** Housekeeping: drop sessions whose TTL ran out (called by the sweeper). */
+  purgeExpiredSessions(): number {
+    const result = this.#db.sqlite
+      .prepare("DELETE FROM sessions WHERE expires_at < ?")
+      .run(new Date().toISOString());
+    return Number(result.changes);
   }
 }
 

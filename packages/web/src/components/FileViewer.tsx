@@ -71,7 +71,7 @@ export function FileViewer({
         <div className="right">
           <strong>Dokumentvorschau</strong>
           <span className="spacer" style={{ flex: 1 }} />
-          <button className="icon" onClick={onClose} title="Schließen">
+          <button type="button" className="icon" onClick={onClose} title="Schließen">
             ✕
           </button>
         </div>
@@ -177,7 +177,9 @@ function MailView({
   return (
     <div>
       <div className="right" style={{ marginBottom: 8 }}>
-        <button onClick={toggleHtml}>{htmlMode ? "Textansicht" : "HTML-Ansicht"}</button>
+        <button type="button" onClick={toggleHtml}>
+          {htmlMode ? "Textansicht" : "HTML-Ansicht"}
+        </button>
         <span className="kv">
           HTML wird in einem skriptfreien, isolierten Rahmen dargestellt (keine Skripte, kein
           Seitenzugriff).
@@ -202,7 +204,9 @@ function MailView({
           <ul className="filelist">
             {attachmentDocs.map((att) => (
               <li key={att.docId}>
-                <button onClick={() => onOpenDoc(att.docId)}>{att.filename}</button>{" "}
+                <button type="button" onClick={() => onOpenDoc(att.docId)}>
+                  {att.filename}
+                </button>{" "}
                 <span className="kv">
                   {att.type}, {att.status}
                 </span>
@@ -277,10 +281,14 @@ function GridView({ itemId, doc }: { itemId: string; doc: DocInfo }) {
         <span className="kv">
           Zeilen {from}–{to} von {grid.totalRows}
         </span>
-        <button disabled={!hasPrev} onClick={() => setStart(Math.max(1, start - 100))}>
+        <button
+          type="button"
+          disabled={!hasPrev}
+          onClick={() => setStart(Math.max(1, start - 100))}
+        >
           ← zurück
         </button>
-        <button disabled={!hasNext} onClick={() => setStart(to + 1)}>
+        <button type="button" disabled={!hasNext} onClick={() => setStart(to + 1)}>
           weiter →
         </button>
       </div>

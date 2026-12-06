@@ -15,10 +15,13 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "check": "biome check .",
     "check:write": "biome check --write .",
+    "verify": "npm run typecheck && npm run check && npm run test && npm run build",
     "contracts:generate": "npm run contracts:generate -w @cch/domain",
+    "start": "tsx packages/server/src/index.ts",
     "dev:server": "tsx packages/server/src/index.ts",
     "dev:web": "npm run dev -w @cch/web",
     "demo": "tsx packages/server/src/demo/index.ts",
+    "db:backup": "tsx scripts/db-backup.ts",
     "e2e:ai": "CCH_RUN_INFERENCE_E2E=1 vitest run packages/server/test/inference.e2e.test.ts"
   },
   "devDependencies": {

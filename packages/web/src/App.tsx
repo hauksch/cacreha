@@ -27,6 +27,7 @@ export function App() {
       <header className="topbar">
         <strong>casecreationharness</strong>
         <button
+          type="button"
           className="icon"
           onClick={toggle}
           title={theme === "dark" ? "Helles Design" : "Dunkles Design"}
@@ -42,14 +43,24 @@ export function App() {
         <span className="muted">
           {user.name} · {user.role}
         </span>
-        {user.role !== "system" && <button onClick={() => navigate("/")}>Vorgänge</button>}
+        {user.role !== "system" && (
+          <button type="button" onClick={() => navigate("/")}>
+            Vorgänge
+          </button>
+        )}
         {(user.role === "admin" || user.role === "teamleader") && (
           <>
-            <button onClick={() => navigate("/reporting")}>Auswertung</button>
-            <button onClick={() => navigate("/admin")}>Verwaltung</button>
+            <button type="button" onClick={() => navigate("/reporting")}>
+              Auswertung
+            </button>
+            <button type="button" onClick={() => navigate("/admin")}>
+              Verwaltung
+            </button>
           </>
         )}
-        <button onClick={() => void logout().then(() => navigate("/login"))}>Abmelden</button>
+        <button type="button" onClick={() => void logout().then(() => navigate("/login"))}>
+          Abmelden
+        </button>
       </header>
       <Routes>
         <Route path="/login" element={<Navigate to="/" replace />} />
