@@ -315,6 +315,11 @@ export class ItemService {
       .run(status, now(), completed, itemId);
   }
 
+  renameItem(itemId: string, title: string, actorId: string): void {
+    this.#touch(itemId, { title });
+    this.audit(actorId, "item.rename", itemId, title);
+  }
+
   listItems(
     filter: { status?: string; assignee?: string; viewer?: { id: string; role: string } } = {},
   ): WorkItem[] {

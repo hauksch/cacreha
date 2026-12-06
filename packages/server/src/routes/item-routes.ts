@@ -280,6 +280,63 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     },
   );
 
+  // Rename a work item — the assigned clerk or leadership.
+  app.patch(
+    "/api/v1/items/:id",
+    { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },
+    async (request, reply) => {
+      const itemId = (request.params as { id: string }).id;
+      const { title } = request.body as { title?: string };
+      const trimmed = title?.trim();
+      if (!trimmed) return reply.code(400).send({ error: "title required" });
+      if (trimmed.length > 200)
+        return reply.code(400).send({ error: "Titel zu lang (max. 200 Zeichen)" });
+      const item = services.items.getItem(itemId);
+      if (!item) return reply.code(404).send({ error: "not found" });
+      if (item.status === "exported")
+        return reply.code(409).send({ error: "Vorgang ist exportiert und abgeschlossen" });
+      services.items.renameItem(itemId, trimmed, request.user!.id);
+      services.ws.broadcast(itemId, { type: "item_renamed", item_id: itemId });
+      return { ok: true, title: trimmed };
+    },
+  );
+
+  // Export preview: converts the LATEST IFF submission with the ACTIVE
+  // conversion and returns the XML the batch export would produce — so the
+  // reviewing clerk sees the conversion result before signing off.
+  app.get(
+    "/api/v1/items/:id/export-preview",
+    { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
+    async (request, reply) => {
+      const itemId = (request.params as { id: string }).id;
+      const latest = services.db.sqlite
+        .prepare(
+          "SELECT iff_json FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        )
+        .get(itemId) as { iff_json: string } | undefined;
+      if (!latest) return reply.code(404).send({ error: "keine IFF-Einreichung im Vorgang" });
+      const adapter = services.export.activeAdapter();
+      const iff = JSON.parse(latest.iff_json);
+      const check = adapter.check(iff);
+      if (!check.ok) {
+        return reply.code(422).send({
+          error: "Regelprüfung fehlgeschlagen",
+          violations: check.violations,
+          warnings: check.warnings,
+        });
+      }
+      try {
+        const files = adapter.serialize(iff).files;
+        reply.header("content-type", "application/xml; charset=utf-8");
+        return files.map((f) => f.content).join("\n");
+      } catch (error) {
+        return reply.code(422).send({
+          error: `Konvertierung fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    },
+  );
+
   app.delete(
     "/api/v1/items/:id",
     { preHandler: guards.requireUser("clerk") },

@@ -231,6 +231,18 @@ export const api = {
   /** Appends documents to an existing work item. */
   appendFiles: (id: string, form: FormData) =>
     request<WorkItem>("POST", `/api/v1/items/${id}/files`, form, true),
+  renameItem: (id: string, title: string) =>
+    request<{ ok: true; title: string }>("PATCH", `/api/v1/items/${id}`, { title }),
+  /** Conversion result (XML) of the latest IFF submission with the active adapter. */
+  exportPreview: async (id: string): Promise<string> => {
+    const response = await fetch(`/api/v1/items/${id}/export-preview`, {
+      credentials: "same-origin",
+      headers: { "x-cch-request": "1" },
+    });
+    if (response.ok) return response.text();
+    const detail = await response.json().catch(() => ({ error: response.statusText }));
+    throw new Error((detail as { error?: string }).error ?? `HTTP ${response.status}`);
+  },
   exportZip: (allReady: boolean, itemIds?: string[]) =>
     request<Response>("POST", "/api/v1/export", { all_ready: allReady, item_ids: itemIds }, true),
   usersDetailed: () =>
@@ -402,18 +414,49 @@ export const api = {
 };
 
 /** Subscribe to an item's live channel. Returns a close function. */
+/**
+ * Per-item live channel with automatic reconnect (exponential backoff, 30 s
+ * cap) and a connection-state callback so the UI can show a stale indicator
+ * while disconnected. Returns the close function; reconnects stop on close.
+ */
 export function openItemSocket(
   itemId: string,
   onEvent: (envelope: Record<string, unknown>) => void,
+  onState?: (connected: boolean) => void,
 ): () => void {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const socket = new WebSocket(`${proto}://${location.host}/ws?item=${encodeURIComponent(itemId)}`);
-  socket.onmessage = (event) => {
-    try {
-      onEvent(JSON.parse(event.data as string) as Record<string, unknown>);
-    } catch {
-      /* ignore malformed frames */
-    }
+  let socket: WebSocket | null = null;
+  let closedByCaller = false;
+  let attempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const connect = (): void => {
+    socket = new WebSocket(`${proto}://${location.host}/ws?item=${encodeURIComponent(itemId)}`);
+    socket.onopen = () => {
+      attempt = 0;
+      onState?.(true);
+    };
+    socket.onmessage = (event) => {
+      try {
+        onEvent(JSON.parse(event.data as string) as Record<string, unknown>);
+      } catch {
+        /* ignore malformed frames */
+      }
+    };
+    socket.onclose = () => {
+      onState?.(false);
+      if (closedByCaller) return;
+      // Exponential backoff: 1s, 2s, 4s, … capped at 30s.
+      const delay = Math.min(30_000, 1000 * 2 ** attempt++);
+      reconnectTimer = setTimeout(connect, delay);
+    };
+    socket.onerror = () => socket?.close();
   };
-  return () => socket.close();
+
+  connect();
+  return () => {
+    closedByCaller = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    socket?.close();
+  };
 }

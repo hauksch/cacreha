@@ -588,6 +588,47 @@ describe("run → sign-off → export lifecycle", () => {
     expect(overridePrompt).not.toContain("Fall-Erstellungs-Agent");
     expect(overridePrompt).toContain("Dokumente dieses Vorgangs");
   });
+
+  it("renames items and previews the conversion", async () => {
+    const itemId = await createEmlItem(clerkCookie);
+    faux.setResponses(scriptedRunScript(itemId));
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${itemId}/runs`,
+      headers: authed(clerkCookie),
+    });
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+    }
+
+    // Rename: empty title refused, valid title persisted + audited.
+    const noTitle = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/items/${itemId}`,
+      headers: authed(clerkCookie),
+      payload: { title: "   " },
+    });
+    expect(noTitle.statusCode).toBe(400);
+    const rename = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/items/${itemId}`,
+      headers: authed(clerkCookie),
+      payload: { title: "Neuer Vorgangsname" },
+    });
+    expect(rename.statusCode).toBe(200);
+    expect(services.items.getItem(itemId)?.title).toBe("Neuer Vorgangsname");
+
+    // Export preview over the accepted submission with the placeholder adapter.
+    const preview = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/export-preview`,
+      headers: authed(clerkCookie),
+    });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.headers["content-type"]).toContain("application/xml");
+    expect(preview.body).toContain("<caseExport");
+  });
 });
 
 describe("file review endpoints", () => {

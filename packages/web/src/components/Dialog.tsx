@@ -105,6 +105,7 @@ export function PromptDialog({
   title,
   label,
   placeholder,
+  initialValue,
   submitLabel = "Speichern",
   onSubmit,
   onCancel,
@@ -113,12 +114,17 @@ export function PromptDialog({
   title: string;
   label: string;
   placeholder?: string;
+  /** Seeds the input (e.g. the current value when renaming). */
+  initialValue?: string;
   submitLabel?: string;
   onSubmit: (value: string) => void;
   onCancel: () => void;
 }) {
   const panelRef = useDialogRefs(open, onCancel);
   const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (open && inputRef.current) inputRef.current.value = initialValue ?? "";
+  }, [open, initialValue]);
   if (!open) return null;
   const submit = (): void => {
     const value = inputRef.current?.value ?? "";

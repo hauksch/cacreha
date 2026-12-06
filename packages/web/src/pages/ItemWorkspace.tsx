@@ -10,6 +10,8 @@ import {
   type WorkItem,
 } from "../api.ts";
 import { useAuth } from "../auth.tsx";
+import { PromptDialog } from "../components/Dialog.tsx";
+import { ErrorBoundary } from "../components/ErrorBoundary.tsx";
 import { FileViewerBody } from "../components/FileViewer.tsx";
 import { IffReview } from "../components/IffReview.tsx";
 import { showToast } from "../components/Toast.tsx";
@@ -76,6 +78,7 @@ export function ItemWorkspace({
   const [messages, setMessages] = useState<Message[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
+  const [wsConnected, setWsConnected] = useState(true);
   /** Transient live status lines with arrival timestamps for stream order. */
   const [events, setEvents] = useState<Array<{ id: number; text: string; at: string }>>([]);
   const eventSeq = useRef(0);
@@ -121,85 +124,89 @@ export function ItemWorkspace({
     setDraft("");
     setViewerDocId(undefined);
     refresh();
-    const close = openItemSocket(itemId, (envelope) => {
-      const type = String(envelope.type);
-      const text = describeEvent(envelope);
-      if (text)
-        setEvents((prev) => [
-          ...prev.slice(-40),
-          { id: ++eventSeq.current, text, at: new Date().toISOString() },
-        ]);
-      if (
-        [
-          "run_started",
-          "run_running",
-          "run_finished",
-          "signed_off",
-          "signoff_revoked",
-          "user_message",
-          "question",
-          "submission",
-          "files_appended",
-        ].includes(type)
-      ) {
-        refresh();
-        onChanged();
-      }
-      if (type === "agent_event") {
-        const payload = envelope.payload as
-          | {
-              type?: string;
-              toolCallId?: string;
-              toolName?: string;
-              args?: Record<string, unknown>;
-              result?: unknown;
-              isError?: boolean;
-              durationMs?: number;
+    const close = openItemSocket(
+      itemId,
+      (envelope) => {
+        const type = String(envelope.type);
+        const text = describeEvent(envelope);
+        if (text)
+          setEvents((prev) => [
+            ...prev.slice(-40),
+            { id: ++eventSeq.current, text, at: new Date().toISOString() },
+          ]);
+        if (
+          [
+            "run_started",
+            "run_running",
+            "run_finished",
+            "signed_off",
+            "signoff_revoked",
+            "user_message",
+            "question",
+            "submission",
+            "files_appended",
+          ].includes(type)
+        ) {
+          refresh();
+          onChanged();
+        }
+        if (type === "agent_event") {
+          const payload = envelope.payload as
+            | {
+                type?: string;
+                toolCallId?: string;
+                toolName?: string;
+                args?: Record<string, unknown>;
+                result?: unknown;
+                isError?: boolean;
+                durationMs?: number;
+              }
+            | undefined;
+          if (payload?.type === "tool_execution_start" && payload.toolCallId) {
+            // Application feel: the document pane follows the agent's activity —
+            // a document-targeted tool call switches the preview to that doc.
+            const docId = payload.args?.doc_id;
+            if (
+              typeof payload.toolName === "string" &&
+              DOC_FOLLOW_TOOLS.has(payload.toolName) &&
+              typeof docId === "string" &&
+              knownDocIds.current.has(docId)
+            ) {
+              setViewerDocId(docId);
             }
-          | undefined;
-        if (payload?.type === "tool_execution_start" && payload.toolCallId) {
-          // Application feel: the document pane follows the agent's activity —
-          // a document-targeted tool call switches the preview to that doc.
-          const docId = payload.args?.doc_id;
-          if (
-            typeof payload.toolName === "string" &&
-            DOC_FOLLOW_TOOLS.has(payload.toolName) &&
-            typeof docId === "string" &&
-            knownDocIds.current.has(docId)
-          ) {
-            setViewerDocId(docId);
+            setToolCalls((prev) => {
+              const next = new Map(prev);
+              next.set(payload.toolCallId!, {
+                toolCallId: payload.toolCallId!,
+                tool: payload.toolName ?? "?",
+                argsSummary: describeArgs(payload.toolName ?? "", payload.args),
+                running: true,
+                isError: false,
+                durationMs: null,
+                at: new Date().toISOString(),
+              });
+              return next;
+            });
           }
-          setToolCalls((prev) => {
-            const next = new Map(prev);
-            next.set(payload.toolCallId!, {
-              toolCallId: payload.toolCallId!,
-              tool: payload.toolName ?? "?",
-              argsSummary: describeArgs(payload.toolName ?? "", payload.args),
-              running: true,
-              isError: false,
-              durationMs: null,
-              at: new Date().toISOString(),
+          if (payload?.type === "tool_execution_end" && payload.toolCallId) {
+            setToolCalls((prev) => {
+              const current = prev.get(payload.toolCallId!);
+              if (!current) return prev;
+              const next = new Map(prev);
+              next.set(payload.toolCallId!, {
+                ...current,
+                running: false,
+                isError: payload.isError === true,
+                durationMs: payload.durationMs ?? null,
+              });
+              return next;
             });
-            return next;
-          });
+          }
+          if (payload?.type === "message_end") refresh();
         }
-        if (payload?.type === "tool_execution_end" && payload.toolCallId) {
-          setToolCalls((prev) => {
-            const current = prev.get(payload.toolCallId!);
-            if (!current) return prev;
-            const next = new Map(prev);
-            next.set(payload.toolCallId!, {
-              ...current,
-              running: false,
-              isError: payload.isError === true,
-              durationMs: payload.durationMs ?? null,
-            });
-            return next;
-          });
-        }
-        if (payload?.type === "message_end") refresh();
-      }
-    });
+      },
+      (connected) => setWsConnected(connected),
+    );
     return close;
   }, [itemId, refresh, onChanged]);
 
@@ -330,6 +337,34 @@ export function ItemWorkspace({
   }, []);
 
   const selectedDoc = item?.documents.find((d) => d.docId === viewerDocId);
+  const hasAcceptedIff = submissions.some((s) => s.accepted === 1);
+
+  // Rename via accessible dialog (assigned clerk or leadership).
+  const [renameOpen, setRenameOpen] = useState(false);
+  const rename = (title: string): void => {
+    const name = title.trim();
+    if (!name) return;
+    api
+      .renameItem(itemId, name)
+      .then(() => {
+        setRenameOpen(false);
+        refresh();
+        onChanged();
+      })
+      .catch((err: Error) => showToast(err.message));
+  };
+
+  // Export preview: the conversion the batch export would produce.
+  const [preview, setPreview] = useState<{ xml: string; error: string } | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const loadPreview = (): void => {
+    setPreviewBusy(true);
+    api
+      .exportPreview(itemId)
+      .then((xml) => setPreview({ xml, error: "" }))
+      .catch((err: Error) => setPreview({ xml: "", error: err.message }))
+      .finally(() => setPreviewBusy(false));
+  };
 
   // Append documents to this existing item (assigned clerk or leadership).
   const appendInput = useRef<HTMLInputElement>(null);
@@ -365,6 +400,25 @@ export function ItemWorkspace({
           </button>
           <strong>{item?.title ?? "…"}</strong>
           {item && <span className={`badge ${item.status}`}>{item.status}</span>}
+          {!wsConnected && (
+            <span
+              className="badge"
+              style={{ color: "var(--warn)" }}
+              title="Live-Updates unterbrochen — automatischer Wiederverbindungsversuch läuft"
+            >
+              offline
+            </span>
+          )}
+          {canWork && item && item.status !== "exported" && (
+            <button
+              type="button"
+              className="icon"
+              onClick={() => setRenameOpen(true)}
+              title="Vorgang umbenennen"
+            >
+              ✎
+            </button>
+          )}
           <span className="spacer" style={{ flex: 1 }} />
           {user?.role === "admin" && item && (
             <a
@@ -392,26 +446,28 @@ export function ItemWorkspace({
           )}
         </div>
 
-        <div className="chat" ref={chatRef}>
-          {isExported && (
-            <div className="verdict">
-              <strong>Vorgang ist exportiert und abgeschlossen.</strong>
-            </div>
-          )}
-          {stream.map((entry) => {
-            if (entry.kind === "message")
-              return <MessageBubble key={entry.message.id} message={entry.message} />;
-            if (entry.kind === "submission")
-              return <SubmissionCard key={entry.submission.id} submission={entry.submission} />;
-            if (entry.kind === "event")
-              return (
-                <div key={entry.id} className="event">
-                  {entry.text}
-                </div>
-              );
-            return <ToolEntryRow key={entry.call.toolCallId} call={entry.call} />;
-          })}
-        </div>
+        <ErrorBoundary label="Chat" compact>
+          <div className="chat" ref={chatRef}>
+            {isExported && (
+              <div className="verdict">
+                <strong>Vorgang ist exportiert und abgeschlossen.</strong>
+              </div>
+            )}
+            {stream.map((entry) => {
+              if (entry.kind === "message")
+                return <MessageBubble key={entry.message.id} message={entry.message} />;
+              if (entry.kind === "submission")
+                return <SubmissionCard key={entry.submission.id} submission={entry.submission} />;
+              if (entry.kind === "event")
+                return (
+                  <div key={entry.id} className="event">
+                    {entry.text}
+                  </div>
+                );
+              return <ToolEntryRow key={entry.call.toolCallId} call={entry.call} />;
+            })}
+          </div>
+        </ErrorBoundary>
         {canWork && !isExported && (
           <div className="chat-composer">
             <input
@@ -448,6 +504,11 @@ export function ItemWorkspace({
               ))}
             </select>
           )}
+          {item && hasAcceptedIff && (
+            <button type="button" onClick={loadPreview} disabled={previewBusy}>
+              {previewBusy ? "Konvertiere…" : "Export-Vorschau"}
+            </button>
+          )}
           {canWork && !isExported && item && (
             <>
               <input
@@ -469,22 +530,44 @@ export function ItemWorkspace({
           )}
         </div>
         <div className="pane-body">
-          {selectedDoc && item ? (
-            <FileViewerBody
-              itemId={itemId}
-              doc={{
-                docId: selectedDoc.docId,
-                filename: selectedDoc.filename,
-                type: selectedDoc.type,
-                notes: selectedDoc.notes,
-              }}
-              manifest={item.manifest}
-              onOpenDoc={(docId) => setViewerDocId(docId)}
-            />
-          ) : (
-            <p className="muted">
-              {item ? "Keine Dokumente im Vorgang — mit „+ Dateien“ anhängen." : "…"}
-            </p>
+          <ErrorBoundary label="Dokumentvorschau" compact>
+            {selectedDoc && item ? (
+              <FileViewerBody
+                itemId={itemId}
+                doc={{
+                  docId: selectedDoc.docId,
+                  filename: selectedDoc.filename,
+                  type: selectedDoc.type,
+                  notes: selectedDoc.notes,
+                }}
+                manifest={item.manifest}
+                onOpenDoc={(docId) => setViewerDocId(docId)}
+              />
+            ) : (
+              <p className="muted">
+                {item ? "Keine Dokumente im Vorgang — mit „+ Dateien“ anhängen." : "…"}
+              </p>
+            )}
+            {item && (
+              <details style={{ marginTop: 10 }}>
+                <summary>Metadaten (System-Prompt-Zusatz)</summary>
+                <pre className="json" style={{ maxHeight: 240 }}>
+                  {item.metadata_set}
+                </pre>
+              </details>
+            )}
+          </ErrorBoundary>
+          {preview && (
+            <details style={{ marginTop: 10 }} open={!preview.error}>
+              <summary>Export-Vorschau (aktive Konvertierung)</summary>
+              {preview.error ? (
+                <div className="findings error">{preview.error}</div>
+              ) : (
+                <pre className="json" style={{ maxHeight: 360 }}>
+                  {preview.xml}
+                </pre>
+              )}
+            </details>
           )}
           {item && (
             <details style={{ marginTop: 10 }}>
@@ -495,6 +578,15 @@ export function ItemWorkspace({
             </details>
           )}
         </div>
+
+        <PromptDialog
+          open={renameOpen}
+          title="Vorgang umbenennen"
+          label="Neue Bezeichnung"
+          initialValue={item?.title}
+          onSubmit={rename}
+          onCancel={() => setRenameOpen(false)}
+        />
       </div>
     </>
   );

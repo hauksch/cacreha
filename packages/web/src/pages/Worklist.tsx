@@ -62,6 +62,7 @@ export function WorklistPage() {
   const [items, setItems] = useState<WorkItem[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [groupFilter, setGroupFilter] = useState("all");
+  const [titleFilter, setTitleFilter] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -139,7 +140,12 @@ export function WorklistPage() {
   };
 
   const selectedItems = items.filter((i) => checked.has(i.id) && inGroup(i, groupFilter));
-  const visibleItems = items.filter((i) => inGroup(i, groupFilter));
+  const visibleItems = items.filter(
+    (i) =>
+      inGroup(i, groupFilter) &&
+      (titleFilter.trim() === "" ||
+        i.title.toLowerCase().includes(titleFilter.trim().toLowerCase())),
+  );
   const allSelectedUnassigned =
     selectedItems.length > 0 && selectedItems.every((i) => i.assigned_user_id === null);
 
@@ -245,6 +251,13 @@ export function WorklistPage() {
         </div>
 
         <div className="list-toolbar">
+          <input
+            type="search"
+            placeholder="Titel durchsuchen…"
+            value={titleFilter}
+            onChange={(e) => setTitleFilter(e.target.value)}
+            style={{ flex: "1 1 100%", minWidth: 0, padding: "4px 8px", fontSize: 13 }}
+          />
           <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
             {GROUPS.map((g) => (
               <option key={g.key} value={g.key}>
