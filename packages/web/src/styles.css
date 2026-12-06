@@ -57,6 +57,26 @@
 * {
   box-sizing: border-box;
 }
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+.toast {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  border-radius: 8px;
+  padding: 10px 16px;
+  max-width: min(620px, 92vw);
+  z-index: 60;
+  cursor: pointer;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+}
 body {
   margin: 0;
   font-family: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -347,6 +367,24 @@ pre.json {
 .item-title {
   font-weight: 500;
 }
+/* Row-open button: styled as the plain title block, not as a chrome button. */
+button.item-open {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+button.item-open .item-title {
+  display: block;
+}
+button.item-open:hover .item-title {
+  color: var(--accent);
+}
 tr.selected td {
   background: var(--user-msg);
 }
@@ -379,20 +417,6 @@ button.icon {
   }
 }
 
-.viewer-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(20, 26, 34, 0.55);
-  display: grid;
-  place-items: center;
-  z-index: 50;
-}
-.viewer-modal {
-  width: min(1100px, 94vw);
-  max-height: 92vh;
-  overflow-y: auto;
-  margin: 0;
-}
 .viewer-frame {
   width: 100%;
   height: 68vh;

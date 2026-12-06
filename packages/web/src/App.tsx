@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useAuth } from "./auth.tsx";
+import { ToastHost } from "./components/Toast.tsx";
 import { AdminPage } from "./pages/AdminPage.tsx";
 import { LoginPage } from "./pages/Login.tsx";
 import { ReportingPage } from "./pages/ReportingPage.tsx";
@@ -69,6 +70,7 @@ export function App() {
         <Route path="/reporting" element={<ReportingPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <ToastHost />
     </div>
   );
 }

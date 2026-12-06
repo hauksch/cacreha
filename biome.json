@@ -21,15 +21,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended",
-      "a11y": {
-        "useKeyWithClickEvents": "warn",
-        "noStaticElementInteractions": "warn",
-        "noAutofocus": "warn"
-      },
-      "suspicious": {
-        "noArrayIndexKey": "warn"
-      }
+      "preset": "recommended"
     }
   },
   "overrides": [

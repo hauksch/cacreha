@@ -202,6 +202,24 @@ describe("runCaseAgent — offline happy path", () => {
     expect(result.status).toBe("awaiting_user");
     expect(result.toolCalls.length).toBeLessThanOrEqual(5);
   });
+
+  it("withholds disabled tools from the tool suite (A/B variant)", async () => {
+    const bundle = await makeSimpleBundle();
+    scriptOf([
+      fauxAssistantMessage([fauxToolCall("search_text", { query: "RE-1" })], {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage([fauxToolCall("submit_iff", VALID_IFF)], { stopReason: "toolUse" }),
+      fauxAssistantMessage("fertig", { stopReason: "stop" }),
+    ]);
+    const result = await runCaseAgent(baseOptions({ bundle, disabledTools: ["search_text"] }));
+    // The disabled tool is unknown to the agent: the attempt errors instead of
+    // executing, the error is fed back, and the run still completes.
+    const attempt = result.toolCalls.find((t) => t.tool === "search_text");
+    expect(attempt?.isError).toBe(true);
+    expect(result.toolCalls.some((t) => t.tool === "submit_iff")).toBe(true);
+    expect(result.status).toBe("accepted");
+  });
 });
 
 describe("prompt + first message", () => {

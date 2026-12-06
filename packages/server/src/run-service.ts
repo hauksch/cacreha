@@ -225,7 +225,9 @@ export class RunService {
     }
 
     const experiments = this.listExperiments();
-    const resolved = resolveVariant(experiments, `${itemId}:${now()}`, item.attachment_types);
+    // Seed = item id only: variant assignment is stable per item across
+    // restarts and re-runs (auditable), not re-rolled on every attempt.
+    const resolved = resolveVariant(experiments, itemId, item.attachment_types);
 
     // Demo mode: items whose metadata carries a `demo_script` key run against
     // the scripted executor instead of the production LLM.
@@ -282,6 +284,7 @@ export class RunService {
       resolved?.variant.promptPatch,
       executor,
       demoScript,
+      resolved?.variant.disabledTools,
     ).catch((error: unknown) => {
       this.#db.sqlite
         .prepare(
@@ -309,9 +312,10 @@ export class RunService {
     item: WorkItem,
     ingest: { bundle: Parameters<typeof runCaseAgent>[0]["bundle"]; metadataSet: string },
     rules: RuleContext,
-    promptPatch?: { prepend?: string; append?: string },
+    promptPatch?: { prepend?: string; append?: string; override?: string },
     executor?: RunExecutor,
     demoScript?: DemoScriptEntry,
+    disabledTools?: string[],
   ): Promise<void> {
     const runExecutor = executor ?? this.#executor;
     const autoAnswerMs = this.#options.demoAutoAnswerMs ?? 0;
@@ -380,6 +384,7 @@ export class RunService {
         streamFn: runExecutor.streamFn(),
         thinkingLevel: runExecutor.thinkingLevel(),
         systemPromptPatch: promptPatch,
+        disabledTools,
         ocr: this.#options.ocr,
         callbacks: {
           askUser: (question, options) => {

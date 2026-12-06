@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, type User, type WorkItem } from "../api.ts";
 import { useAuth } from "../auth.tsx";
+import { ConfirmDialog } from "../components/Dialog.tsx";
+import { showToast } from "../components/Toast.tsx";
 import { ItemWorkspace } from "./ItemWorkspace.tsx";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -63,6 +65,7 @@ export function WorklistPage() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const isLeader = user?.role === "teamleader" || user?.role === "admin";
 
@@ -92,6 +95,15 @@ export function WorklistPage() {
     });
   }, [items]);
 
+  // Focus returns to the row button of the last opened item on close.
+  const lastOpenedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId && lastOpenedRef.current) {
+      document.getElementById(`open-item-${lastOpenedRef.current}`)?.focus();
+      lastOpenedRef.current = null;
+    }
+  }, [selectedId]);
+
   const toggle = (id: string) => {
     setChecked((prev) => {
       const next = new Set(prev);
@@ -109,8 +121,10 @@ export function WorklistPage() {
     );
   };
 
-  const openItem = (id: string) =>
+  const openItem = (id: string) => {
+    lastOpenedRef.current = id;
     setSearchParams(id === selectedId ? {} : { item: id }, { replace: true });
+  };
 
   const withBusy = async (fn: () => Promise<unknown>): Promise<void> => {
     setBusy(true);
@@ -118,7 +132,7 @@ export function WorklistPage() {
       await fn();
       refresh();
     } catch (err) {
-      alert((err as Error).message);
+      showToast((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -135,13 +149,10 @@ export function WorklistPage() {
       setChecked(new Set());
     });
 
-  const bulkDelete = () => {
-    if (
-      !window.confirm(
-        `${selectedItems.length} Vorgang/Vorgänge wirklich löschen? Quelldateien werden entfernt.`,
-      )
-    )
-      return;
+  const bulkDelete = () => setConfirmDelete(true);
+
+  const doBulkDelete = () => {
+    setConfirmDelete(false);
     withBusy(async () => {
       await Promise.all(
         selectedItems.filter((i) => i.assigned_user_id === null).map((i) => api.deleteItem(i.id)),
@@ -157,7 +168,7 @@ export function WorklistPage() {
 
   const startRun = (id: string) =>
     api.startRun(id).catch((err: Error) => {
-      if (!err.message.includes("already active")) alert(err.message);
+      if (!err.message.includes("already active")) showToast(err.message);
     });
 
   const bulkStart = () =>
@@ -312,24 +323,38 @@ export function WorklistPage() {
             </thead>
             <tbody>
               {visibleItems.map((item) => (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: full-row click is a mouse convenience; the accessible path is the title button
+                // biome-ignore lint/a11y/noStaticElementInteractions: same — keyboard users activate the title button
                 <tr
                   key={item.id}
                   className={item.id === selectedId ? "selected" : ""}
+                  aria-current={item.id === selectedId ? "true" : undefined}
                   onClick={() => openItem(item.id)}
                 >
-                  <td onClick={(e) => e.stopPropagation()}>
+                  <td>
                     <input
                       type="checkbox"
                       checked={checked.has(item.id)}
                       onChange={() => toggle(item.id)}
+                      onClick={(e) => e.stopPropagation()}
                     />
                   </td>
                   <td>
-                    <div className="item-title">{item.title}</div>
-                    <div className="kv">
-                      {new Date(item.created_at).toLocaleString("de-DE")} ·{" "}
-                      {userName(users, item.assigned_user_id) ?? "nicht zugewiesen"}
-                    </div>
+                    {/* Keyboard path to open the item; the row click is a mouse
+                        convenience duplicating it (see biome-ignore below). */}
+                    {/* biome-ignore lint/a11y/useKeyWithClickEvents: full-row click is a mouse convenience; the accessible path is the title button below */}
+                    <button
+                      type="button"
+                      id={`open-item-${item.id}`}
+                      className="item-open"
+                      onClick={() => openItem(item.id)}
+                    >
+                      <span className="item-title">{item.title}</span>
+                      <span className="kv">
+                        {new Date(item.created_at).toLocaleString("de-DE")} ·{" "}
+                        {userName(users, item.assigned_user_id) ?? "nicht zugewiesen"}
+                      </span>
+                    </button>
                   </td>
                   <td>
                     <span className={`badge ${item.status}`}>
@@ -359,6 +384,16 @@ export function WorklistPage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Vorgänge löschen"
+        message={`${selectedItems.length} Vorgang/Vorgänge wirklich löschen? Quelldateien werden entfernt.`}
+        confirmLabel="Löschen"
+        danger
+        onConfirm={doBulkDelete}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }

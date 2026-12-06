@@ -12,6 +12,7 @@ import {
 import { useAuth } from "../auth.tsx";
 import { FileViewerBody } from "../components/FileViewer.tsx";
 import { IffReview } from "../components/IffReview.tsx";
+import { showToast } from "../components/Toast.tsx";
 
 interface DocumentInfo {
   docId: string;
@@ -65,11 +66,14 @@ export function ItemWorkspace({
   const [messages, setMessages] = useState<Message[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
-  const [events, setEvents] = useState<string[]>([]);
+  /** Transient live status lines, each with a stable append-order id. */
+  const [events, setEvents] = useState<Array<{ id: number; text: string }>>([]);
+  const eventSeq = useRef(0);
   // Tool calls by agent toolCallId: history from the server merged with live
   // WS events, so entries sit at their chronological position in the stream.
   const [toolCalls, setToolCalls] = useState<Map<string, ToolCallView>>(new Map());
   const chatRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const canWork =
     item?.assigned_user_id === user?.id || user?.role === "teamleader" || user?.role === "admin";
 
@@ -106,7 +110,8 @@ export function ItemWorkspace({
     refresh();
     const close = openItemSocket(itemId, (envelope) => {
       const type = String(envelope.type);
-      setEvents((prev) => [...prev.slice(-40), describeEvent(envelope)]);
+      const text = describeEvent(envelope);
+      if (text) setEvents((prev) => [...prev.slice(-40), { id: ++eventSeq.current, text }]);
       if (
         [
           "run_started",
@@ -194,11 +199,11 @@ export function ItemWorkspace({
             .then(refresh)
             .catch((e: Error) => {
               setDraft(content);
-              alert(e.message);
+              showToast(e.message);
             });
         } else {
           setDraft(content);
-          alert(err.message);
+          showToast(err.message);
         }
       });
   };
@@ -207,17 +212,17 @@ export function ItemWorkspace({
     api
       .startRun(itemId)
       .then(onChanged)
-      .catch((err: Error) => alert(err.message));
+      .catch((err: Error) => showToast(err.message));
   const signOff = () =>
     api
       .signOff(itemId)
       .then(refresh)
-      .catch((err: Error) => alert(err.message));
+      .catch((err: Error) => showToast(err.message));
   const revokeSignOff = () =>
     api
       .revokeSignOff(itemId)
       .then(refresh)
-      .catch((err: Error) => alert(err.message));
+      .catch((err: Error) => showToast(err.message));
   const isExported = item?.status === "exported";
 
   // Chat stream: tool calls, messages and IFF submissions interleaved in
@@ -262,6 +267,20 @@ export function ItemWorkspace({
   useEffect(() => {
     chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight });
   }, [stream, events]);
+
+  // Opening the workspace moves keyboard focus into it; Escape closes and
+  // Worklist returns focus to the originating row button.
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select")) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const selectedDoc = item?.documents.find((d) => d.docId === viewerDocId);
 
@@ -318,7 +337,13 @@ export function ItemWorkspace({
       <div className="chat-pane">
         <div className="panel">
           <div className="right">
-            <button type="button" className="icon" onClick={onClose} title="Schließen">
+            <button
+              type="button"
+              className="icon"
+              onClick={onClose}
+              ref={closeRef}
+              title="Schließen (Esc)"
+            >
               ✕
             </button>
             <strong>{item?.title ?? "…"}</strong>
@@ -365,9 +390,9 @@ export function ItemWorkspace({
                 return <SubmissionCard key={entry.submission.id} submission={entry.submission} />;
               return <ToolEntryRow key={entry.call.toolCallId} call={entry.call} />;
             })}
-            {events.slice(-8).map((e, i) => (
-              <div key={`ev-${i}`} className="event">
-                {e}
+            {events.slice(-8).map((e) => (
+              <div key={e.id} className="event">
+                {e.text}
               </div>
             ))}
           </div>
@@ -513,13 +538,13 @@ function SubmissionCard({ submission }: { submission: Submission }) {
         <span className="kv">{new Date(submission.created_at).toLocaleString("de-DE")}</span>
       </div>
       <div className="findings">
-        {findings.violations?.map((f, i) => (
-          <div key={`v${i}`} className="error">
+        {findings.violations?.map((f) => (
+          <div key={`v-${f.rule_id}-${f.path}`} className="error">
             [{f.rule_id}] {f.path}: {f.message}
           </div>
         ))}
-        {findings.warnings?.map((w, i) => (
-          <div key={`w${i}`} className="warning">
+        {findings.warnings?.map((w) => (
+          <div key={`w-${w.rule_id}-${w.path}`} className="warning">
             [{w.rule_id}] {w.path}: {w.message}
           </div>
         ))}

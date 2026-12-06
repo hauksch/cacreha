@@ -7,6 +7,8 @@ import {
   type User,
 } from "../api.ts";
 import { useAuth } from "../auth.tsx";
+import { ConfirmDialog, PromptDialog } from "../components/Dialog.tsx";
+import { showToast } from "../components/Toast.tsx";
 
 type Tab =
   | "users"
@@ -61,13 +63,27 @@ export function AdminPage() {
 
   return (
     <div className="page">
-      <div className="panel tabs">
+      <div className="panel tabs" role="tablist" aria-label="Verwaltungsbereiche">
         {visibleTabs.map((t) => (
           <button
             type="button"
             key={t.key}
+            role="tab"
+            aria-selected={t.key === tab}
+            tabIndex={t.key === tab ? 0 : -1}
             className={t.key === tab ? "primary" : ""}
             onClick={() => setTab(t.key)}
+            onKeyDown={(e) => {
+              const index = visibleTabs.findIndex((v) => v.key === tab);
+              const dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+              if (dir === 0) return;
+              e.preventDefault();
+              const next = visibleTabs[(index + dir + visibleTabs.length) % visibleTabs.length];
+              if (!next) return;
+              setTab(next.key);
+              document.getElementById(`admin-tab-${next.key}`)?.focus();
+            }}
+            id={`admin-tab-${t.key}`}
           >
             {t.label}
           </button>
@@ -89,6 +105,7 @@ function UsersTab() {
   const [users, setUsers] = useState<DetailedUser[]>([]);
   const [newKey, setNewKey] = useState("");
   const [status, setStatus] = useState("");
+  const [passwordFor, setPasswordFor] = useState<{ userId: string; name: string } | null>(null);
 
   const refresh = useCallback(() => {
     api
@@ -173,10 +190,7 @@ function UsersTab() {
               <td className="right">
                 <button
                   type="button"
-                  onClick={() => {
-                    const password = window.prompt(`Neues Passwort für ${u.name}:`);
-                    if (password) void patch(u.id, { password });
-                  }}
+                  onClick={() => setPasswordFor({ userId: u.id, name: u.name })}
                 >
                   Passwort
                 </button>
@@ -197,6 +211,18 @@ function UsersTab() {
           ))}
         </tbody>
       </table>
+
+      <PromptDialog
+        open={passwordFor !== null}
+        title={`Neues Passwort für ${passwordFor?.name ?? ""}`}
+        label="Passwort"
+        placeholder="mindestens 8 Zeichen"
+        onSubmit={(password) => {
+          if (passwordFor) void patch(passwordFor.userId, { password });
+          setPasswordFor(null);
+        }}
+        onCancel={() => setPasswordFor(null)}
+      />
     </div>
   );
 }
@@ -242,6 +268,10 @@ function CreateUserForm({ onCreated }: { onCreated: () => void }) {
 function ClientsTab() {
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [editing, setEditing] = useState<ClientRecord | null>(null);
+  const [confirmDeleteClient, setConfirmDeleteClient] = useState<{
+    id: string;
+    clientno: string;
+  } | null>(null);
 
   const refresh = useCallback(() => {
     api
@@ -257,7 +287,7 @@ function ClientsTab() {
     try {
       settings = JSON.parse(settingsRaw) as Record<string, unknown>;
     } catch {
-      alert("Settings müssen gültiges JSON sein.");
+      showToast("Settings müssen gültiges JSON sein.");
       return;
     }
     const call = id
@@ -272,7 +302,7 @@ function ClientsTab() {
         setEditing(null);
         refresh();
       })
-      .catch((err: Error) => alert(err.message));
+      .catch((err: Error) => showToast(err.message));
   };
 
   return (
@@ -343,14 +373,7 @@ function ClientsTab() {
                 <button
                   type="button"
                   className="danger"
-                  onClick={() => {
-                    if (window.confirm(`Mandant ${c.clientno} löschen?`)) {
-                      api
-                        .deleteClient(c.id)
-                        .then(refresh)
-                        .catch((err: Error) => alert(err.message));
-                    }
-                  }}
+                  onClick={() => setConfirmDeleteClient({ id: c.id, clientno: c.clientno })}
                 >
                   Löschen
                 </button>
@@ -360,6 +383,23 @@ function ClientsTab() {
         </tbody>
       </table>
       {clients.length === 0 && <p className="muted">Keine Mandanten.</p>}
+
+      <ConfirmDialog
+        open={confirmDeleteClient !== null}
+        title="Mandant löschen"
+        message={`Mandant ${confirmDeleteClient?.clientno ?? ""} wirklich löschen?`}
+        confirmLabel="Löschen"
+        danger
+        onConfirm={() => {
+          if (confirmDeleteClient)
+            api
+              .deleteClient(confirmDeleteClient.id)
+              .then(refresh)
+              .catch((err: Error) => showToast(err.message));
+          setConfirmDeleteClient(null);
+        }}
+        onCancel={() => setConfirmDeleteClient(null)}
+      />
     </div>
   );
 }
@@ -441,6 +481,7 @@ function ConfigTab() {
         </thead>
         <tbody>
           {codes.map((row, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: editierbare Zeilen ohne Datenidentität (neue Zeilen haben leeren Code)
             <tr key={`${row.code}-${i}`}>
               <td>
                 <input
@@ -965,8 +1006,8 @@ function ExportTab() {
                   <td className="kv">{(r.durationMs / 1000).toFixed(2)} s</td>
                   <td className="kv">
                     {r.convertError && <div className="error">Konvertierung: {r.convertError}</div>}
-                    {r.xsdErrors.map((e, i) => (
-                      <div key={i} className="error">
+                    {r.xsdErrors.map((e) => (
+                      <div key={e} className="error">
                         Validierung: {e}
                       </div>
                     ))}
@@ -1040,16 +1081,11 @@ function ExperimentsTab() {
     api
       .setExperimentStatus(id, newStatus)
       .then(refresh)
-      .catch((err: Error) => alert(err.message));
+      .catch((err: Error) => showToast(err.message));
   };
 
-  const remove = (id: string) => {
-    if (!window.confirm("Experiment löschen?")) return;
-    api
-      .setExperiments(experiments.filter((e) => e.id !== id))
-      .then(refresh)
-      .catch((err: Error) => alert(err.message));
-  };
+  const [confirmDeleteExp, setConfirmDeleteExp] = useState<string | null>(null);
+  const remove = (id: string) => setConfirmDeleteExp(id);
 
   const newExperiment = () => {
     const id = `exp-${Date.now()}`;
@@ -1071,7 +1107,7 @@ function ExperimentsTab() {
         setSelectedId(id);
         refresh();
       })
-      .catch((err: Error) => alert(err.message));
+      .catch((err: Error) => showToast(err.message));
   };
 
   const patchVariant = (vi: number, patch: Partial<VariantDraft>): void => {
@@ -1110,31 +1146,49 @@ function ExperimentsTab() {
           </thead>
           <tbody>
             {experiments.map((e) => (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: row click is a mouse convenience; the accessible path is the name button
+              // biome-ignore lint/a11y/noStaticElementInteractions: same — keyboard users activate the name button
               <tr
                 key={e.id}
                 className={e.id === selectedId ? "selected" : ""}
+                aria-current={e.id === selectedId ? "true" : undefined}
                 onClick={() => setSelectedId(e.id)}
               >
                 <td className="kv">{e.id}</td>
-                <td>{e.name}</td>
+                <td>
+                  <button type="button" className="item-open" onClick={() => setSelectedId(e.id)}>
+                    {e.name}
+                  </button>
+                </td>
                 <td>
                   <span className={`badge ${e.status === "active" ? "ready_for_export" : ""}`}>
                     {e.status}
                   </span>
                 </td>
                 <td className="kv">{e.variants.map((v) => `${v.key} (${v.weight})`).join(", ")}</td>
-                <td className="right" onClick={(ev) => ev.stopPropagation()}>
+                <td className="right">
                   {["active", "paused", "done"].map((s) => (
                     <button
                       type="button"
                       key={s}
                       disabled={e.status === s}
-                      onClick={() => setStatusFor(e.id, s)}
+                      onClick={(ev) => {
+                        // Row click must not re-select while acting on this experiment.
+                        ev.stopPropagation();
+                        setStatusFor(e.id, s);
+                      }}
                     >
                       {s}
                     </button>
                   ))}
-                  <button type="button" className="danger" onClick={() => remove(e.id)}>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      remove(e.id);
+                    }}
+                  >
                     Löschen
                   </button>
                 </td>
@@ -1179,7 +1233,11 @@ function ExperimentsTab() {
           </div>
 
           {selected.variants.map((v, vi) => (
-            <div key={vi} className="panel" style={{ background: "var(--soft)", marginBottom: 8 }}>
+            <div
+              key={v.key}
+              className="panel"
+              style={{ background: "var(--soft)", marginBottom: 8 }}
+            >
               <div className="right wrap">
                 <label className="kv">
                   Key:
@@ -1269,6 +1327,23 @@ function ExperimentsTab() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteExp !== null}
+        title="Experiment löschen"
+        message="Experiment wirklich löschen? Lauf-Zuordnungen und Auswertung bleiben erhalten."
+        confirmLabel="Löschen"
+        danger
+        onConfirm={() => {
+          if (confirmDeleteExp)
+            api
+              .setExperiments(experiments.filter((e) => e.id !== confirmDeleteExp))
+              .then(refresh)
+              .catch((err: Error) => showToast(err.message));
+          setConfirmDeleteExp(null);
+        }}
+        onCancel={() => setConfirmDeleteExp(null)}
+      />
     </div>
   );
 }
@@ -1362,8 +1437,9 @@ function AuditTab() {
           </tr>
         </thead>
         <tbody>
-          {audit.map((entry, i) => (
-            <tr key={i}>
+          {audit.map((entry) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: Audit-Einträge haben keine Primärschlüssel-Spalte in der Abfrage
+            <tr key={`${entry.created_at}-${entry.action}-${entry.actor_id}`}>
               <td className="kv">{new Date(entry.created_at).toLocaleString("de-DE")}</td>
               <td className="kv">{entry.actor_id}</td>
               <td>{entry.action}</td>

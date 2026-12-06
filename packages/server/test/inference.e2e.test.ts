@@ -10,11 +10,12 @@
  * Cost discipline: per-run limits (maxTurns 8, input 150k / output 16k
  * tokens), small fixtures, one run per scenario.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RunLimits } from "@cch/agent";
-import { runCaseAgent } from "@cch/agent";
+import { buildSystemPrompt, runCaseAgent } from "@cch/agent";
 import type { Iff } from "@cch/domain";
 import { defaultRuleContext } from "@cch/domain";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -27,6 +28,17 @@ const gate = process.env.CCH_RUN_INFERENCE_E2E === "1";
 const gated = gate ? describe : describe.skip;
 const keyFile =
   process.env.CCH_API_KEY_FILE ?? path.resolve(process.cwd(), "secrets/zai-anthropic.key");
+
+/** Eval model/thinking are env-tunable; production defaults stay glm-5.3-flash/high. */
+const EVAL_MODEL = process.env.CCH_EVAL_MODEL ?? "glm-5.3-flash";
+const EVAL_THINKING = (process.env.CCH_EVAL_THINKING ?? "high") as
+  | "off"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max";
 
 if (gate) {
   if (!existsSync(keyFile)) {
@@ -61,19 +73,8 @@ interface ScenarioResult {
 const results: ScenarioResult[] = [];
 const tempDirs: string[] = [];
 
-let services: AppServices;
-
-beforeAll(() => {
-  if (!gate) return;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "cch-e2e-suite-"));
-  tempDirs.push(dataDir);
-  const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
-  const bootstrap = createAppServices(config, {
-    runExecutor: createZaiInferenceExecutor({ thinkingLevel: "high" }),
-    broadcaster: () => {},
-  });
-  services = bootstrap.services;
-});
+/** Reports live inside the repo (npm scripts run from the root). */
+const evalDir = path.join(process.cwd(), "data", "eval");
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -89,13 +90,26 @@ afterAll(() => {
         `| ${r.key} | ${r.status} | ${r.accepted ? "✓" : "✗"} | ${r.turns} | ${r.asks} | ${r.rejections} | ${r.inputTokens}/${r.outputTokens} | ${(r.durationMs / 1000).toFixed(1)}s |`,
     ),
   ];
-  const summary = `### Inference-Eval (glm-5.3-flash, high)\n${rows.join("\n")}`;
+  const summary = `### Inference-Eval (${EVAL_MODEL}, ${EVAL_THINKING})\n${rows.join("\n")}`;
   console.log(summary);
-  const outDir = path.resolve(process.cwd(), "../../data/eval");
-  mkdirSync(outDir, { recursive: true });
+  // Reports live inside the repo so they can be compared and diffed.
+  mkdirSync(evalDir, { recursive: true });
   writeFileSync(
-    path.join(outDir, `inference-report-${Date.now()}.json`),
-    JSON.stringify({ results, summary }, null, 2),
+    path.join(evalDir, `inference-report-${Date.now()}.json`),
+    JSON.stringify(
+      {
+        model: EVAL_MODEL,
+        thinking: EVAL_THINKING,
+        prompt_fingerprint: createHash("sha256")
+          .update(buildSystemPrompt({ metadataSet: "" }))
+          .digest("hex")
+          .slice(0, 16),
+        results,
+        summary,
+      },
+      null,
+      2,
+    ),
   );
 });
 
@@ -269,7 +283,7 @@ const SCENARIOS: Array<ScenarioSpec & { expects: (r: ScenarioResult, iff?: Iff) 
   },
 ];
 
-gated("inference e2e — glm-5.3-flash (high reasoning)", () => {
+gated(`inference e2e — ${EVAL_MODEL} (${EVAL_THINKING} reasoning)`, () => {
   const suiteTemp: string[] = [];
   let suiteServices: AppServices;
 
@@ -278,11 +292,13 @@ gated("inference e2e — glm-5.3-flash (high reasoning)", () => {
     suiteTemp.push(dataDir);
     const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
     const bootstrap = createAppServices(config, {
-      runExecutor: createZaiInferenceExecutor({ thinkingLevel: "high" }),
+      runExecutor: createZaiInferenceExecutor({
+        modelId: EVAL_MODEL,
+        thinkingLevel: EVAL_THINKING,
+      }),
       broadcaster: () => {},
     });
     suiteServices = bootstrap.services;
-    services = suiteServices;
   });
 
   afterEach(() => {
@@ -301,7 +317,10 @@ gated("inference e2e — glm-5.3-flash (high reasoning)", () => {
       const ingest = suiteServices.items.ingestData(item.id)!;
       const questions: string[] = [];
       const started = Date.now();
-      const executor = createZaiInferenceExecutor({ thinkingLevel: "high" });
+      const executor = createZaiInferenceExecutor({
+        modelId: EVAL_MODEL,
+        thinkingLevel: EVAL_THINKING,
+      });
 
       const result = await runCaseAgent({
         workItemId: item.id,
@@ -310,7 +329,7 @@ gated("inference e2e — glm-5.3-flash (high reasoning)", () => {
         rules: defaultRuleContext(),
         model: executor.model(),
         streamFn: executor.streamFn(),
-        thinkingLevel: "high",
+        thinkingLevel: EVAL_THINKING,
         limits: evalLimits,
         callbacks: {
           askUser: (question) => {

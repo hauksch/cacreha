@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api.ts";
 import { useAuth } from "../auth.tsx";
@@ -16,8 +16,10 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[] | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    nameRef.current?.focus();
     api
       .demoInfo()
       .then((info) => setDemoAccounts(info.demo && info.accounts ? info.accounts : null))
@@ -36,10 +38,10 @@ export function LoginPage() {
         }}
       >
         <input
+          ref={nameRef}
           placeholder="Benutzer"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          autoFocus
         />
         <input
           placeholder="Passwort"

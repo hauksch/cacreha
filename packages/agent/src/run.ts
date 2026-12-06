@@ -67,6 +67,8 @@ export interface RunCaseAgentOptions {
   thinkingLevel?: ThinkingLevel;
   limits?: Partial<RunLimits>;
   systemPromptPatch?: PromptPatch;
+  /** Tool names withheld for this run (A/B variant `disabledTools`). */
+  disabledTools?: string[];
   itemContext?: string;
   /** Prior transcript for follow-up runs (e.g. user answered an earlier ask_user). */
   priorMessages?: AgentMessage[];
@@ -99,6 +101,7 @@ export async function runCaseAgent(options: RunCaseAgentOptions): Promise<AgentR
     },
   };
 
+  const disabled = new Set(options.disabledTools ?? []);
   const tools: AgentTool<any>[] = [
     listDocumentsTool(options.bundle),
     readDocumentTool(options.bundle),
@@ -109,7 +112,7 @@ export async function runCaseAgent(options: RunCaseAgentOptions): Promise<AgentR
     ocrPageTool(options.bundle, options.ocr),
     askUserTool(callbacks),
     submitIffTool(callbacks, options.rules, submissionState, options.workItemId),
-  ];
+  ].filter((tool) => !disabled.has(tool.name));
 
   const systemPrompt = buildSystemPrompt({
     metadataSet: options.metadataSet,

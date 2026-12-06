@@ -16,7 +16,6 @@ interface DocInfo {
  * csv/xlsx render as server-built grids; everything else shows the
  * structured-text sections.
  */
-/** The per-type viewer content, embeddable inline (review pane) or in the modal. */
 export function FileViewerBody({
   itemId,
   doc,
@@ -46,36 +45,6 @@ export function FileViewerBody({
       </div>
       <div className="viewer-body">
         <ViewerContent itemId={itemId} doc={doc} manifest={manifest} onOpenDoc={onOpenDoc} />
-      </div>
-    </div>
-  );
-}
-
-/** Modal wrapper around {@link FileViewerBody}. */
-export function FileViewer({
-  itemId,
-  doc,
-  manifest,
-  onClose,
-  onOpenDoc,
-}: {
-  itemId: string;
-  doc: DocInfo;
-  manifest: ManifestEntry[];
-  onClose: () => void;
-  onOpenDoc: (docId: string) => void;
-}) {
-  return (
-    <div className="viewer-overlay" onClick={onClose}>
-      <div className="viewer-modal panel" onClick={(e) => e.stopPropagation()}>
-        <div className="right">
-          <strong>Dokumentvorschau</strong>
-          <span className="spacer" style={{ flex: 1 }} />
-          <button type="button" className="icon" onClick={onClose} title="Schließen">
-            ✕
-          </button>
-        </div>
-        <FileViewerBody itemId={itemId} doc={doc} manifest={manifest} onOpenDoc={onOpenDoc} />
       </div>
     </div>
   );
@@ -263,15 +232,18 @@ function GridView({ itemId, doc }: { itemId: string; doc: DocInfo }) {
             <tr>
               <th className="kv">#</th>
               {grid.columns.map((c, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: Tabellenzellen haben nur Positions-Identität
                 <th key={i}>{c}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {grid.rows.map((row, ri) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Zeilenposition ist die Identität
               <tr key={ri}>
                 <td className="kv">{start + ri}</td>
                 {row.map((cell, ci) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: Zellenposition ist die Identität
                   <td key={ci}>{cell}</td>
                 ))}
               </tr>

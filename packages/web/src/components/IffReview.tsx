@@ -31,12 +31,13 @@ export function IffReview({ iffJson }: { iffJson: string }) {
     <div>
       <h4>
         Fallübersicht ({iff.cases.length} Fall/Fälle){" "}
-        <button type="button" onClick={() => setCollapsed(!collapsed)}>
+        <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>
           {collapsed ? "anzeigen" : "einklappen"}
         </button>
       </h4>
       {!collapsed &&
         iff.cases.map((c, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Fall-Nummer ist hier die Identität (statische Reihenfolge)
           <div key={i} className="panel" style={{ marginBottom: 8 }}>
             <div>
               <strong>
@@ -47,6 +48,7 @@ export function IffReview({ iffJson }: { iffJson: string }) {
               )}
             </div>
             {c.debtors.map((debtor, di) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Debitor-Nummer ist die Identität (statische Reihenfolge)
               <DebtorCard key={di} debtor={debtor} label={`Debitor ${di + 1}`} />
             ))}
             <table className="list">
@@ -61,6 +63,7 @@ export function IffReview({ iffJson }: { iffJson: string }) {
               </thead>
               <tbody>
                 {c.events.map((ev, ei) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: Ereignisliste ist statisch; Code+Belegnr. können doppelt vorkommen
                   <tr key={ei}>
                     <td>{ev.code}</td>
                     <td>{ev.date}</td>

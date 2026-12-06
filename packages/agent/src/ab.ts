@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 export interface ExperimentVariant {
   key: string;
   weight: number;
-  /** Patch applied to the system prompt for this variant. */
-  promptPatch?: { prepend?: string; append?: string };
+  /** Patch applied to the system prompt for this variant (override = full replacement). */
+  promptPatch?: { prepend?: string; append?: string; override?: string };
+  /** Tool names withheld from the agent for this variant. */
   disabledTools?: string[];
   model?: string;
   thinkingLevel?: string;
