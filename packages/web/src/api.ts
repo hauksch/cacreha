@@ -68,6 +68,25 @@ export interface ExperimentDefinition {
   }>;
 }
 
+export interface ExportAdapterConfig {
+  script: string | null;
+  xsd: string | null;
+  name: string | null;
+}
+
+export interface AdapterTestResult {
+  name: string;
+  description: string;
+  ok: boolean;
+  convertError?: string;
+  wellFormed: boolean;
+  xsdErrors: string[];
+  xmlFiles: string[];
+  logs: string[];
+  preview: string;
+  durationMs: number;
+}
+
 export interface ManifestEntry {
   docId: string;
   filename: string;
@@ -258,6 +277,21 @@ export const api = {
     }>("PATCH", "/api/v1/config/ai", patch),
   patchConfig: (patch: { retentionDays?: number }) =>
     request<{ retentionDays: number }>("PATCH", "/api/v1/config", patch),
+  getExportAdapter: () => request<ExportAdapterConfig>("GET", "/api/v1/config/export-adapter"),
+  setExportAdapter: (patch: {
+    script?: string | null;
+    xsd?: string | null;
+    name?: string | null;
+  }) => request<ExportAdapterConfig>("PUT", "/api/v1/config/export-adapter", patch),
+  testExportAdapter: (draft?: { script?: string | null; xsd?: string | null }) =>
+    request<{ results: AdapterTestResult[] }>(
+      "POST",
+      "/api/v1/config/export-adapter/test",
+      draft ?? {},
+    ),
+  promptPreview: (patch?: { prepend?: string; override?: string; append?: string }) =>
+    request<{ prompt: string }>("POST", "/api/v1/config/prompt-preview", patch ?? {}),
+  itemTraceUrl: (itemId: string) => `/api/v1/items/${itemId}/trace`,
   setExperimentStatus: (id: string, status: string) =>
     request<{ ok: true }>("POST", `/api/v1/experiments/${id}/status`, { status }),
   reportingOverview: (days = 14) =>

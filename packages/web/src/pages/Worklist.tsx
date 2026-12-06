@@ -19,13 +19,47 @@ const STATUS_LABELS: Record<string, string> = {
 
 const STARTABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
 
+/** Coarse worklist groups instead of the ten raw statuses. */
+const GROUPS: Array<{ key: string; label: string }> = [
+  { key: "all", label: "Alle" },
+  { key: "unassigned", label: "Nicht zugewiesen" },
+  { key: "work", label: "In Bearbeitung" },
+  { key: "review", label: "Prüfung nötig" },
+  { key: "ready", label: "Exportbereit" },
+];
+
+const WORK_STATUSES = new Set([
+  "new",
+  "preparsed",
+  "queued",
+  "running",
+  "awaiting_user",
+  "failed",
+  "cancelled",
+]);
+
+function inGroup(item: WorkItem, group: string): boolean {
+  switch (group) {
+    case "unassigned":
+      return item.assigned_user_id === null;
+    case "work":
+      return WORK_STATUSES.has(item.status);
+    case "review":
+      return item.status === "awaiting_signoff";
+    case "ready":
+      return item.status === "ready_for_export";
+    default:
+      return true;
+  }
+}
+
 export function WorklistPage() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = searchParams.get("item");
   const [items, setItems] = useState<WorkItem[]>([]);
   const [users, setUsers] = useState<User[]>([]);
-  const [statusFilter, setStatusFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState("all");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -34,10 +68,10 @@ export function WorklistPage() {
 
   const refresh = useCallback(() => {
     api
-      .items({ status: statusFilter || undefined })
+      .items({})
       .then(setItems)
       .catch(() => setItems([]));
-  }, [statusFilter]);
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -69,7 +103,9 @@ export function WorklistPage() {
 
   const toggleAll = () => {
     setChecked((prev) =>
-      prev.size === items.length ? new Set() : new Set(items.map((i) => i.id)),
+      prev.size === visibleItems.length && visibleItems.length > 0
+        ? new Set()
+        : new Set(visibleItems.map((i) => i.id)),
     );
   };
 
@@ -88,7 +124,8 @@ export function WorklistPage() {
     }
   };
 
-  const selectedItems = items.filter((i) => checked.has(i.id));
+  const selectedItems = items.filter((i) => checked.has(i.id) && inGroup(i, groupFilter));
+  const visibleItems = items.filter((i) => inGroup(i, groupFilter));
   const allSelectedUnassigned =
     selectedItems.length > 0 && selectedItems.every((i) => i.assigned_user_id === null);
 
@@ -154,11 +191,10 @@ export function WorklistPage() {
     <div className="split-layout">
       <div className="list-pane">
         <div className="panel right wrap">
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">Alle Status</option>
-            {Object.entries(STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
+          <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+            {GROUPS.map((g) => (
+              <option key={g.key} value={g.key}>
+                {g.label}
               </option>
             ))}
           </select>
@@ -257,7 +293,9 @@ export function WorklistPage() {
                 <th>
                   <input
                     type="checkbox"
-                    checked={items.length > 0 && checked.size === items.length}
+                    checked={
+                      visibleItems.length > 0 && visibleItems.every((i) => checked.has(i.id))
+                    }
                     onChange={toggleAll}
                   />
                 </th>
@@ -266,7 +304,7 @@ export function WorklistPage() {
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
+              {visibleItems.map((item) => (
                 <tr
                   key={item.id}
                   className={item.id === selectedId ? "selected" : ""}
@@ -295,7 +333,7 @@ export function WorklistPage() {
               ))}
             </tbody>
           </table>
-          {items.length === 0 && <p className="muted">Keine Vorgänge.</p>}
+          {visibleItems.length === 0 && <p className="muted">Keine Vorgänge in dieser Ansicht.</p>}
         </div>
       </div>
 

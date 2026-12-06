@@ -1,14 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type ExperimentDefinition, type User } from "../api.ts";
+import {
+  type AdapterTestResult,
+  api,
+  type ExperimentDefinition,
+  type ExportAdapterConfig,
+  type User,
+} from "../api.ts";
 import { useAuth } from "../auth.tsx";
 
-type Tab = "users" | "clients" | "config" | "settings" | "experiments" | "queue" | "audit";
+type Tab =
+  | "users"
+  | "clients"
+  | "config"
+  | "settings"
+  | "export"
+  | "experiments"
+  | "queue"
+  | "audit";
 
 const TAB_LABELS: Array<{ key: Tab; label: string; adminOnly: boolean }> = [
   { key: "users", label: "Benutzer", adminOnly: true },
   { key: "clients", label: "Mandanten", adminOnly: true },
   { key: "config", label: "Konfiguration", adminOnly: true },
   { key: "settings", label: "Einstellungen (KI & API)", adminOnly: true },
+  { key: "export", label: "Export-Format", adminOnly: true },
   { key: "experiments", label: "Experimente", adminOnly: false },
   { key: "queue", label: "Warteschlange", adminOnly: false },
   { key: "audit", label: "Audit", adminOnly: true },
@@ -61,6 +76,7 @@ export function AdminPage() {
       {tab === "clients" && <ClientsTab />}
       {tab === "config" && <ConfigTab />}
       {tab === "settings" && isAdmin && <SettingsTab />}
+      {tab === "export" && isAdmin && <ExportTab />}
       {tab === "experiments" && <ExperimentsTab />}
       {tab === "queue" && <QueueTab />}
       {tab === "audit" && <AuditTab />}
@@ -718,6 +734,247 @@ function fromDraft(draft: ExperimentDraft): ExperimentDefinition {
   };
 }
 
+/** Shows the composed system prompt of a variant — the default prompt when no
+    override is entered (fetched on demand so it never goes stale silently). */
+function PromptPreview({ override }: { override: string }) {
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => {
+    setBusy(true);
+    api
+      .promptPreview({ override })
+      .then((r) => setPrompt(r.prompt))
+      .catch((err: Error) => setPrompt(`Fehler: ${err.message}`))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <details style={{ marginTop: 8 }}>
+      <summary>Prompt-Vorschau (leerer Override = Standard-Prompt)</summary>
+      {prompt === null ? (
+        <button onClick={load} disabled={busy}>
+          {busy ? "berechnet…" : "Vorschau berechnen"}
+        </button>
+      ) : (
+        <div>
+          <button onClick={load} disabled={busy}>
+            Neu berechnen
+          </button>
+          <pre className="json" style={{ maxHeight: 420, overflow: "auto" }}>
+            {prompt}
+          </pre>
+        </div>
+      )}
+    </details>
+  );
+}
+
+const SAMPLE_ADAPTER_SCRIPT = `// Konvertiert ein IFF in das Importformat der Fachanwendung.
+// Erwartet: function convert(iff) → XML-String oder { files: [{ name, content }] }
+// Hilfsfunktionen: helpers.xmlEscape(text), helpers.sgDebtor(debtors) → SG-Hauptdebitor oder null
+function convert(iff) {
+  const esc = helpers.xmlEscape;
+  const debtorXml = (d) => \`
+    <debtor persontype="\${d.persontype}">
+      <name first="\${esc(d.name.first_name)}" name1="\${esc(d.name.name1)}"/>
+      <address street="\${esc(d.address.street)}" zip="\${esc(d.address.zip)}" city="\${esc(d.address.city)}" country="\${esc(d.address.country)}"/>
+    </debtor>\`;
+  const eventXml = (ev) =>
+    \`    <event code="\${ev.code}" amount="\${ev.amount.toFixed(2)}" date="\${ev.date}"\${ev.voucher_no ? \` voucherNo="\${esc(ev.voucher_no)}"\` : ""}/>\`;
+  const caseXml = (c, index) => {
+    const main = c.debtors.length > 1 ? helpers.sgDebtor(c.debtors) : c.debtors[0];
+    return \`
+  <case index="\${index + 1}">
+    <client clientNo="\${esc(c.clientno)}"/>\${
+      c.existing_case_number ? \`<existingCaseNumber>\${esc(c.existing_case_number)}</existingCaseNumber>\` : ""
+    }\${main ? debtorXml(main) : ""}
+    <events>
+\${c.events.map(eventXml).join("\n")}
+    </events>
+  </case>\`;
+  };
+  return \`<?xml version="1.0" encoding="UTF-8"?>
+<caseExport version="1.0" workItemId="\${esc(iff.work_item_id)}">\${iff.cases.map(caseXml).join("")}
+</caseExport>\`;
+}`;
+
+function ExportTab() {
+  const [cfg, setCfg] = useState<ExportAdapterConfig | null>(null);
+  const [name, setName] = useState("");
+  const [script, setScript] = useState("");
+  const [xsd, setXsd] = useState("");
+  const [status, setStatus] = useState("");
+  const [results, setResults] = useState<AdapterTestResult[] | null>(null);
+
+  const refresh = useCallback(() => {
+    api
+      .getExportAdapter()
+      .then((data) => {
+        setCfg(data);
+        setName(data.name ?? "");
+        setScript(data.script ?? "");
+        setXsd(data.xsd ?? "");
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(refresh, [refresh]);
+
+  const readFile = (file: File, into: (text: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = () => into(String(reader.result ?? ""));
+    reader.readAsText(file);
+  };
+
+  const save = () => {
+    setStatus("Speichere…");
+    api
+      .setExportAdapter({ name, script: script.trim() || null, xsd: xsd.trim() || null })
+      .then((saved) => {
+        setCfg(saved);
+        setStatus(
+          saved.script
+            ? "Gespeichert — eigenes Konvertierungsskript ist ab jetzt aktiv."
+            : "Gespeichert — kein Skript hinterlegt, Platzhalter-Adapter bleibt aktiv.",
+        );
+      })
+      .catch((err: Error) => setStatus(err.message));
+  };
+
+  const runTests = () => {
+    setStatus("Testsuite läuft…");
+    setResults(null);
+    api
+      .testExportAdapter({ script: script.trim() || null, xsd: xsd.trim() || null })
+      .then((r) => {
+        setResults(r.results);
+        setStatus(`${r.results.filter((x) => x.ok).length}/${r.results.length} Samples bestanden.`);
+      })
+      .catch((err: Error) => setStatus(err.message));
+  };
+
+  const activeLabel = cfg?.script
+    ? `eigenes Skript${cfg.name ? ` (${cfg.name})` : ""}`
+    : "Platzhalter-XML (kein Skript hinterlegt)";
+
+  return (
+    <div>
+      <div className="panel">
+        <h4>Konvertierung IFF → Importformat</h4>
+        <p className="kv">
+          Das Skript ist normales JavaScript und wird in einer isolierten Sandbox (5 s Zeitlimit,
+          kein Netz, kein Dateizugriff) pro Fall ausgeführt. Erwartet wird eine{" "}
+          <code>convert(iff)</code>-Funktion, die den XML-String oder{" "}
+          <code>{"{ files: [{ name, content }] }"}</code> zurückgibt. Helfer:{" "}
+          <code>helpers.xmlEscape(text)</code>, <code>helpers.sgDebtor(debtors)</code>. Die XSD
+          prüft die erzeugten Dateien in der Testsuite. Ohne Skript bleibt der Platzhalter-Adapter
+          aktiv.
+        </p>
+        <div className="right wrap">
+          <span className="badge">Aktiv: {activeLabel}</span>
+          <button onClick={() => setScript(SAMPLE_ADAPTER_SCRIPT)}>Beispielskript einfügen</button>
+          <label className="kv">
+            Skript laden (.js):
+            <input
+              type="file"
+              accept=".js,.txt"
+              onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0], setScript)}
+            />
+          </label>
+          <label className="kv">
+            XSD laden (.xsd/.xml):
+            <input
+              type="file"
+              accept=".xsd,.xml"
+              onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0], setXsd)}
+            />
+          </label>
+          <button className="primary" onClick={save}>
+            Speichern &amp; aktivieren
+          </button>
+          <button onClick={runTests}>Testsuite ausführen</button>
+        </div>
+        <label className="kv" style={{ display: "block", marginTop: 8 }}>
+          Bezeichnung (erscheint im Export-Manifest):
+          <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: 320 }} />
+        </label>
+        <label className="kv" style={{ display: "block", marginTop: 8 }}>
+          Konvertierungsskript:
+          <textarea
+            style={{ width: "100%", minHeight: 260, fontFamily: "monospace", fontSize: 12 }}
+            value={script}
+            onChange={(e) => setScript(e.target.value)}
+            spellCheck={false}
+            placeholder="function convert(iff) { … }"
+          />
+        </label>
+        <label className="kv" style={{ display: "block", marginTop: 8 }}>
+          XSD-Schema (leer = nur Wohlgeformtheit prüfen):
+          <textarea
+            style={{ width: "100%", minHeight: 140, fontFamily: "monospace", fontSize: 12 }}
+            value={xsd}
+            onChange={(e) => setXsd(e.target.value)}
+            spellCheck={false}
+            placeholder="<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'>…</xs:schema>"
+          />
+        </label>
+        <p className="kv">{status}</p>
+      </div>
+
+      {results && (
+        <div className="panel">
+          <h4>Testsuite-Ergebnis</h4>
+          <table className="list">
+            <thead>
+              <tr>
+                <th>Sample</th>
+                <th>Abgedeckt</th>
+                <th>Ergebnis</th>
+                <th>Dauer</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {results.map((r) => (
+                <tr key={r.name}>
+                  <td>{r.name}</td>
+                  <td className="kv">{r.description}</td>
+                  <td>
+                    {r.ok ? (
+                      <span className="badge ready_for_export">bestanden</span>
+                    ) : (
+                      <span className="badge failed">fehlgeschlagen</span>
+                    )}
+                  </td>
+                  <td className="kv">{(r.durationMs / 1000).toFixed(2)} s</td>
+                  <td className="kv">
+                    {r.convertError && <div className="error">Konvertierung: {r.convertError}</div>}
+                    {r.xsdErrors.map((e, i) => (
+                      <div key={i} className="error">
+                        Validierung: {e}
+                      </div>
+                    ))}
+                    {r.ok && !r.xsdErrors.length && <div>XML erzeugt: {r.xmlFiles.join(", ")}</div>}
+                    <details>
+                      <summary>XML-Vorschau &amp; Skript-Logs</summary>
+                      <pre className="json" style={{ maxHeight: 280 }}>
+                        {r.preview || "(keine Ausgabe)"}
+                      </pre>
+                      {r.logs.length > 0 && (
+                        <pre className="json" style={{ maxHeight: 160 }}>
+                          {r.logs.join("\n")}
+                        </pre>
+                      )}
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ExperimentsTab() {
   const [experiments, setExperiments] = useState<ExperimentDefinition[]>([]);
   const [drafts, setDrafts] = useState<ExperimentDraft[]>([]);
@@ -952,6 +1209,7 @@ function ExperimentsTab() {
                 Der Override ersetzt Rolle/Arbeitsweise/Regeln komplett. Die Dokumenten-Metadaten
                 des Vorgangs werden weiterhin automatisch angehängt.
               </p>
+              <PromptPreview override={v.promptOverride} />
             </div>
           ))}
           <button

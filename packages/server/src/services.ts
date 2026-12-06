@@ -96,7 +96,7 @@ export function createAppServices(
     demoAutoAnswerMs: opts.demoAutoAnswerMs,
   });
   const queue = new QueueService(db, items, runs);
-  const exporter = new ExportService(db, items);
+  const exporter = new ExportService(db, items, configService);
 
   const services: AppServices = {
     db,

@@ -89,6 +89,30 @@ export class ConfigService {
     return next;
   }
 
+  getExportAdapter(): { script: string | null; xsd: string | null; name: string | null } {
+    const stored = this.getConfig("export_adapter") as
+      | { script?: string | null; xsd?: string | null; name?: string | null }
+      | undefined;
+    return {
+      script: stored?.script ?? null,
+      xsd: stored?.xsd ?? null,
+      name: stored?.name ?? null,
+    };
+  }
+
+  setExportAdapter(patch: {
+    script?: string | null;
+    xsd?: string | null;
+    name?: string | null;
+  }): void {
+    const current = this.getExportAdapter();
+    this.setConfig("export_adapter", {
+      script: patch.script !== undefined ? patch.script : current.script,
+      xsd: patch.xsd !== undefined ? patch.xsd : current.xsd,
+      name: patch.name !== undefined ? patch.name : current.name,
+    });
+  }
+
   getConfig(key: string): unknown {
     const row = this.#db.sqlite.prepare("SELECT value FROM config WHERE key = ?").get(key) as
       | { value: string }

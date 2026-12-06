@@ -327,6 +327,15 @@ export function ItemWorkspace({
             <strong>{item?.title ?? "…"}</strong>
             {item && <span className={`badge ${item.status}`}>{item.status}</span>}
             <span className="spacer" style={{ flex: 1 }} />
+            {user?.role === "admin" && item && (
+              <a
+                className="buttonlike"
+                href={api.itemTraceUrl(itemId)}
+                title="Klartext-Trace exportieren"
+              >
+                Trace
+              </a>
+            )}
             {canWork && item && RUNNABLE.has(item.status) && (
               <button className="primary" onClick={startRun}>
                 Agent starten

@@ -13,11 +13,6 @@
   },
   "dependencies": {
     "@cch/agent": "*",
-    "@napi-rs/canvas": "^1.2.1",
-    "@tesseract.js-data/deu": "^1.0.0",
-    "@tesseract.js-data/eng": "^1.0.0",
-    "pdfjs-dist": "^6.5.438",
-    "tesseract.js": "^7.0.0",
     "@cch/domain": "*",
     "@cch/ingest": "*",
     "@earendil-works/pi-ai": "^1.8.0",
@@ -25,8 +20,14 @@
     "@fastify/multipart": "^9.0.0",
     "@fastify/static": "^8.0.0",
     "@fastify/websocket": "^11.0.0",
+    "@napi-rs/canvas": "^1.2.1",
+    "@tesseract.js-data/deu": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "archiver": "^7.0.1",
-    "fastify": "^5.2.0"
+    "fastify": "^5.2.0",
+    "libxml2-wasm": "^0.7.2",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/archiver": "^6.0.0",

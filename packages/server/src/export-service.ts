@@ -1,7 +1,9 @@
-import { placeholderXmlAdapter } from "@cch/domain";
+import { checkIff, type Iff, placeholderXmlAdapter, type SerializerAdapter } from "@cch/domain";
 import archiver from "archiver";
 import type { FastifyReply } from "fastify";
+import type { ConfigService } from "./config-service.ts";
 import type { Db } from "./db.ts";
+import { runConversionScript } from "./export-adapter.ts";
 import type { ItemService } from "./item-service.ts";
 
 interface SubmissionRow {
@@ -12,14 +14,40 @@ interface SubmissionRow {
   signed_off_at: string | null;
 }
 
+interface ExportEntry {
+  itemId: string;
+  title: string;
+  xmlName: string;
+  xml: string;
+}
+
 /** Batch export: signed-off items → Fachanwendung XML files in a ZIP stream. */
 export class ExportService {
   readonly #db: Db;
   readonly #items: ItemService;
+  readonly #config: ConfigService;
 
-  constructor(db: Db, items: ItemService) {
+  constructor(db: Db, items: ItemService, config: ConfigService) {
     this.#db = db;
     this.#items = items;
+    this.#config = config;
+  }
+
+  /**
+   * The active serializer: the admin-configured conversion script when one is
+   * stored, otherwise the placeholder adapter. The rule machine runs in both
+   * cases; adapter-specific conversion checks for scripts live in the test
+   * suite (XSD).
+   */
+  activeAdapter(): SerializerAdapter {
+    const cfg = this.#config.getExportAdapter();
+    if (!cfg.script) return placeholderXmlAdapter;
+    return {
+      id: cfg.name?.trim() || "custom-script",
+      version: "scripted",
+      check: (iff, ctx) => checkIff(iff, ctx),
+      serialize: (iff: Iff) => ({ files: runConversionScript(cfg.script ?? "", iff).files }),
+    };
   }
 
   readyItemIds(itemIds?: string[]): string[] {
@@ -42,7 +70,9 @@ export class ExportService {
 
   /** Sends a ZIP with one folder per item; replies 404 when nothing is ready. */
   async sendZip(reply: FastifyReply, itemIds: string[], actorId: string): Promise<void> {
-    const entries: Array<{ itemId: string; title: string; xmlName: string; xml: string }> = [];
+    const adapter = this.activeAdapter();
+    const entries: ExportEntry[] = [];
+    const errors: Array<{ item_id: string; error: string }> = [];
     const exportedItemIds: string[] = [];
     for (const itemId of itemIds) {
       const submission = this.latestSignedOff(itemId);
@@ -52,20 +82,37 @@ export class ExportService {
       const iff = JSON.parse(submission.iff_json) as Parameters<
         typeof placeholderXmlAdapter.serialize
       >[0];
-      const check = placeholderXmlAdapter.check(iff);
-      if (!check.ok) continue;
-      const files = placeholderXmlAdapter.serialize(iff).files;
-      for (const file of files) {
-        entries.push({ itemId, title: item.title, xmlName: file.name, xml: file.content });
+      const check = adapter.check(iff);
+      if (!check.ok) {
+        errors.push({
+          item_id: itemId,
+          error: check.violations.map((v) => `[${v.rule_id}] ${v.message}`).join("; "),
+        });
+        continue;
+      }
+      try {
+        for (const file of adapter.serialize(iff).files) {
+          entries.push({ itemId, title: item.title, xmlName: file.name, xml: file.content });
+        }
+      } catch (error) {
+        errors.push({
+          item_id: itemId,
+          error: `Konvertierung fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
+        });
+        continue;
       }
       exportedItemIds.push(itemId);
     }
     if (entries.length === 0) {
-      reply.code(404).send({ error: "no signed-off items ready for export" });
+      reply.code(422).send({
+        error: "keine exportfähigen Vorgänge",
+        details: errors,
+      });
       return;
     }
 
     // A successful export completes the items: „exportbereit“ → „exportiert“.
+    // Items with conversion errors stay in „exportbereit“.
     for (const itemId of exportedItemIds) {
       this.#items.setStatus(itemId, "exported");
     }
@@ -87,7 +134,8 @@ export class ExportService {
     }
     const manifest = {
       generated_at: new Date().toISOString(),
-      adapter: placeholderXmlAdapter.id,
+      adapter: adapter.id,
+      ...(errors.length > 0 ? { errors } : {}),
       items: entries.map((e) => ({
         item_id: e.itemId,
         title: e.title,

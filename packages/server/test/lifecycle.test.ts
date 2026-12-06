@@ -421,6 +421,61 @@ describe("run → sign-off → export lifecycle", () => {
     const question = services.items.messagesFor(itemId).find((m) => m.kind === "question")!;
     expect(tools[0]!.created_at! <= question.created_at).toBe(true);
   });
+
+  it("exports an admin trace and previews prompts", async () => {
+    const itemId = await createEmlItem(clerkCookie);
+    faux.setResponses(scriptedRunScript(itemId));
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${itemId}/runs`,
+      headers: authed(clerkCookie),
+    });
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+    }
+
+    // Trace is admin-only and contains the whole review record as plaintext.
+    const denied = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/trace`,
+      headers: authed(clerkCookie),
+    });
+    expect(denied.statusCode).toBe(403);
+    const trace = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/trace`,
+      headers: authed(adminCookie),
+    });
+    expect(trace.statusCode).toBe(200);
+    expect(trace.headers["content-type"]).toContain("text/plain");
+    expect(trace.body).toContain(`TRACE VORGANG ${itemId}`);
+    expect(trace.body).toContain("── AGENT-LÄUFE (1)");
+    expect(trace.body).toContain("submit_iff");
+    expect(trace.body).toContain("── IFF-EINREICHUNGEN (1)");
+
+    // Prompt preview: default prompt when the override is empty, otherwise
+    // the variant's own prompt (metadata block still appended).
+    const base = await app.inject({
+      method: "POST",
+      url: "/api/v1/config/prompt-preview",
+      headers: authed(adminCookie),
+      payload: {},
+    });
+    const basePrompt = (base.json() as { prompt: string }).prompt;
+    expect(basePrompt).toContain("Fall-Erstellungs-Agent");
+    expect(basePrompt).toContain("Dokumente dieses Vorgangs");
+    const override = await app.inject({
+      method: "POST",
+      url: "/api/v1/config/prompt-preview",
+      headers: authed(adminCookie),
+      payload: { override: "EIGENER PROMPT" },
+    });
+    const overridePrompt = (override.json() as { prompt: string }).prompt;
+    expect(overridePrompt.startsWith("EIGENER PROMPT")).toBe(true);
+    expect(overridePrompt).not.toContain("Fall-Erstellungs-Agent");
+    expect(overridePrompt).toContain("Dokumente dieses Vorgangs");
+  });
 });
 
 describe("file review endpoints", () => {

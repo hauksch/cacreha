@@ -1,5 +1,14 @@
+import { buildSystemPrompt } from "@cch/agent";
 import type { FastifyInstance } from "fastify";
+import { XmlDocument } from "libxml2-wasm";
 import type { Role } from "../auth.ts";
+import {
+  compileScript,
+  errorMessage,
+  runConversionScript,
+  validateAgainstXsd,
+} from "../export-adapter.ts";
+import { conversionTestSuite } from "../export-testsuite.ts";
 import type { RouteContext } from "./helpers.ts";
 
 /** Admin management: users, clients, config, experiments. */
@@ -139,8 +148,17 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
   app.post(
     "/api/v1/config/event-codes",
     { preHandler: guards.requireUser("admin") },
-    async (request) => {
-      services.configService.setEventCodes(request.body as never);
+    async (request, reply) => {
+      const entries = request.body as Array<{
+        code?: string;
+        label?: string;
+        category?: string;
+        sign?: string | null;
+      }>;
+      const problems = validateEventCodes(entries);
+      if (problems.length > 0) return reply.code(400).send({ error: problems.join(" ") });
+      services.configService.setEventCodes(entries as never);
+      services.items.audit(request.user!.id, "config.event-codes", "", `${entries.length} Codes`);
       return { ok: true };
     },
   );
@@ -175,6 +193,135 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     );
     return next;
   });
+
+  // ---- export conversion (script + XSD) --------------------------------------
+  app.get("/api/v1/config/export-adapter", { preHandler: guards.requireUser("admin") }, async () =>
+    services.configService.getExportAdapter(),
+  );
+
+  app.put(
+    "/api/v1/config/export-adapter",
+    { preHandler: guards.requireUser("admin") },
+    async (request, reply) => {
+      const body = request.body as {
+        script?: string | null;
+        xsd?: string | null;
+        name?: string | null;
+      };
+      // Validate drafts before they become the active conversion.
+      if (body.script !== undefined && body.script !== null && body.script.trim() !== "") {
+        try {
+          compileScript(body.script);
+        } catch (error) {
+          return reply.code(400).send({
+            error: `Konvertierungsskript ist nicht gültiges JavaScript: ${errorMessage(error)}`,
+          });
+        }
+      }
+      if (body.xsd !== undefined && body.xsd !== null && body.xsd.trim() !== "") {
+        try {
+          const doc = XmlDocument.fromString(body.xsd);
+          doc.dispose();
+        } catch (error) {
+          return reply
+            .code(400)
+            .send({ error: `XSD ist kein wohlgeformtes XML: ${errorMessage(error)}` });
+        }
+      }
+      services.configService.setExportAdapter({
+        script: body.script === undefined ? undefined : body.script?.trim() || null,
+        xsd: body.xsd === undefined ? undefined : body.xsd?.trim() || null,
+        name: body.name === undefined ? undefined : body.name?.trim() || null,
+      });
+      services.items.audit(
+        request.user!.id,
+        "config.export-adapter",
+        "",
+        `script: ${body.script === undefined ? "unchanged" : body.script ? "set" : "cleared"}, xsd: ${body.xsd === undefined ? "unchanged" : body.xsd ? "set" : "cleared"}`,
+      );
+      return services.configService.getExportAdapter();
+    },
+  );
+
+  /** Runs the built-in conversion test suite; drafts override stored config. */
+  app.post(
+    "/api/v1/config/export-adapter/test",
+    { preHandler: guards.requireUser("admin") },
+    async (request, reply) => {
+      const body = request.body as { script?: string | null; xsd?: string | null } | undefined;
+      const stored = services.configService.getExportAdapter();
+      const script = body?.script !== undefined ? body.script : stored.script;
+      const xsd = body?.xsd !== undefined ? body.xsd : stored.xsd;
+      if (!script || script.trim() === "")
+        return reply.code(400).send({ error: "kein Konvertierungsskript hinterlegt" });
+
+      const results = conversionTestSuite().map((sample) => {
+        const started = Date.now();
+        let run: ReturnType<typeof runConversionScript> | undefined;
+        let convertError: string | undefined;
+        try {
+          run = runConversionScript(script, sample.iff);
+        } catch (error) {
+          convertError = errorMessage(error);
+        }
+        let xsdErrors: string[] = [];
+        let wellFormed = false;
+        if (run && xsd && xsd.trim() !== "") {
+          const check = validateAgainstXsd(run.files[0]?.content ?? "", xsd);
+          xsdErrors = check.errors;
+          wellFormed = check.wellFormed;
+        } else if (run) {
+          // Without an XSD only well-formedness is checked.
+          try {
+            const doc = XmlDocument.fromString(run.files[0]?.content ?? "");
+            doc.dispose();
+            wellFormed = true;
+          } catch (error) {
+            xsdErrors = [`XML nicht wohlgeformt: ${errorMessage(error)}`];
+          }
+        }
+        const xml = run?.files[0]?.content ?? "";
+        return {
+          name: sample.name,
+          description: sample.description,
+          ok: !convertError && wellFormed && xsdErrors.length === 0,
+          convertError,
+          wellFormed,
+          xsdErrors,
+          xmlFiles: run?.files.map((f) => f.name) ?? [],
+          logs: run?.logs ?? [],
+          preview: xml.slice(0, 1200),
+          durationMs: Date.now() - started,
+        };
+      });
+      services.items.audit(
+        request.user!.id,
+        "config.export-adapter.test",
+        "",
+        `${results.filter((r) => r.ok).length}/${results.length} bestanden`,
+      );
+      return { results };
+    },
+  );
+
+  // ---- prompt preview ----------------------------------------------------------
+  /** Composes a variant's system prompt (or the default when no override). */
+  app.post(
+    "/api/v1/config/prompt-preview",
+    { preHandler: guards.requireUser("admin") },
+    async (request) => {
+      const body = request.body as { prepend?: string; override?: string; append?: string };
+      const prompt = buildSystemPrompt({
+        metadataSet: "(Vorgangs-Metadaten: Dokumentliste, AZ-Kandidaten, Ereigniscodes …)",
+        patch: {
+          prepend: body.prepend || undefined,
+          override: body.override || undefined,
+          append: body.append || undefined,
+        },
+      });
+      return { prompt };
+    },
+  );
 
   // ---- experiments -------------------------------------------------------------
   app.post("/api/v1/experiments", { preHandler: guards.requireUser("admin") }, async (request) => {
@@ -232,4 +379,52 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
       )
       .all();
   });
+}
+
+const CATEGORY_PREFIX: Record<string, string> = {
+  principal: "H",
+  cost: "K",
+  payment_credit: "Z",
+};
+
+/** Rule checks for the event-code table: 5-char codes, prefix/category match,
+    plausible sign, no duplicates. Returns German problem sentences. */
+export function validateEventCodes(
+  entries: Array<{ code?: string; label?: string; category?: string; sign?: string | null }>,
+): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  entries.forEach((entry, index) => {
+    const where = `Zeile ${index + 1}`;
+    const code = entry.code ?? "";
+    if (!/^[HKZ]\d{1,4}$/.test(code)) {
+      problems.push(
+        `${where}: Code „${code || "leer"}“ muss dem Muster H/K/Z + 1–4 Ziffern folgen (z. B. H05).`,
+      );
+      return;
+    }
+    const prefix = code[0]!;
+    const expectedPrefix = entry.category ? CATEGORY_PREFIX[entry.category] : undefined;
+    if (expectedPrefix && expectedPrefix !== prefix) {
+      problems.push(
+        `${where}: Kategorie passt nicht zum Präfix von „${code}“ (${entry.category} erwartet ${expectedPrefix}).`,
+      );
+    }
+    if (!entry.category || !CATEGORY_PREFIX[entry.category]) {
+      problems.push(`${where}: unbekannte Kategorie „${entry.category ?? "leer"}“.`);
+    }
+    if (
+      entry.sign !== null &&
+      entry.sign !== undefined &&
+      !["positive", "negative"].includes(entry.sign)
+    ) {
+      problems.push(`${where}: Vorzeichen muss positiv, negativ oder beliebig sein.`);
+    }
+    if (prefix !== "Z" && entry.sign === "negative") {
+      problems.push(`${where}: nur Z-Codes dürfen negativ gebucht werden.`);
+    }
+    if (seen.has(code)) problems.push(`${where}: Code „${code}“ ist doppelt.`);
+    seen.add(code);
+  });
+  return problems;
 }

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { buildItemTrace } from "../trace.ts";
 import type { RouteContext } from "./helpers.ts";
 
 /** Intake, work-item CRUD, chat, runs, sign-off, assignment, deletion. */
@@ -267,6 +268,21 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
         usage: JSON.parse(run.usage_json),
         tool_calls: services.runs.toolCallsFor(run.id),
       };
+    },
+  );
+
+  // Admin review export: full plaintext trace of one item.
+  app.get(
+    "/api/v1/items/:id/trace",
+    { preHandler: guards.requireUser("admin") },
+    async (request, reply) => {
+      const itemId = (request.params as { id: string }).id;
+      const trace = buildItemTrace(services.db, services.items, itemId);
+      if (trace === null) return reply.code(404).send({ error: "not found" });
+      reply.header("Content-Type", "text/plain; charset=utf-8");
+      reply.header("Content-Disposition", `attachment; filename="trace-${itemId}.txt"`);
+      services.items.audit(request.user!.id, "item.trace", itemId, "");
+      return trace;
     },
   );
 }
