@@ -200,15 +200,10 @@ export function WorklistPage() {
 
   return (
     <div className="split-layout">
-      <div className="list-pane">
-        <div className="panel right wrap">
-          <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
-            {GROUPS.map((g) => (
-              <option key={g.key} value={g.key}>
-                {g.label}
-              </option>
-            ))}
-          </select>
+      <div className="pane list-pane">
+        <div className="pane-header">
+          <strong>Vorgänge</strong>
+          <span className="badge">{items.length}</span>
           <span className="spacer" style={{ flex: 1 }} />
           <input
             ref={fileInput}
@@ -223,8 +218,18 @@ export function WorklistPage() {
             onClick={() => fileInput.current?.click()}
             disabled={uploading}
           >
-            {uploading ? "Lädt hoch…" : "Upload"}
+            {uploading ? "Lädt hoch…" : "+ Upload"}
           </button>
+        </div>
+
+        <div className="list-toolbar">
+          <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+            {GROUPS.map((g) => (
+              <option key={g.key} value={g.key}>
+                {g.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={startAllMine}
@@ -247,36 +252,39 @@ export function WorklistPage() {
         </div>
 
         {checked.size > 0 && (
-          <div className="panel bulkbar">
+          <div className="bulkbar">
             <strong>{checked.size} ausgewählt</strong>
             {isLeader && (
-              <>
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value === "__none__") {
-                      void bulkAssign(null);
-                    } else if (e.target.value !== "") {
-                      void bulkAssign(e.target.value);
-                    }
-                    e.target.value = "";
-                  }}
-                >
-                  <option value="">Zuweisen…</option>
-                  <option value="__none__">─ Zuweisung lösen</option>
-                  {users
-                    .filter((u) => u.role === "clerk" || u.role === "teamleader")
-                    .map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name}
-                      </option>
-                    ))}
-                </select>
-                <button type="button" disabled={busy} onClick={() => bulkAssign(null)}>
-                  Zuweisung lösen
-                </button>
-              </>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value === "__none__") {
+                    void bulkAssign(null);
+                  } else if (e.target.value !== "") {
+                    void bulkAssign(e.target.value);
+                  }
+                  e.target.value = "";
+                }}
+              >
+                <option value="">Zuweisen…</option>
+                <option value="__none__">─ Zuweisung lösen</option>
+                {users
+                  .filter((u) => u.role === "clerk" || u.role === "teamleader")
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+              </select>
             )}
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !selectedItems.some(startable)}
+              onClick={bulkStart}
+            >
+              Starten
+            </button>
             <button
               type="button"
               className="danger"
@@ -290,21 +298,14 @@ export function WorklistPage() {
             >
               Löschen
             </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || !selectedItems.some(startable)}
-              onClick={bulkStart}
-            >
-              Agenten starten
-            </button>
-            <button type="button" onClick={() => setChecked(new Set())}>
-              Abwählen
+            <span className="spacer" style={{ flex: 1 }} />
+            <button type="button" onClick={() => setChecked(new Set())} title="Auswahl aufheben">
+              ✕
             </button>
           </div>
         )}
 
-        <div className="panel list-panel">
+        <div className="list-body">
           <table className="list">
             <thead>
               <tr>
@@ -340,9 +341,6 @@ export function WorklistPage() {
                     />
                   </td>
                   <td>
-                    {/* Keyboard path to open the item; the row click is a mouse
-                        convenience duplicating it (see biome-ignore below). */}
-                    {/* biome-ignore lint/a11y/useKeyWithClickEvents: full-row click is a mouse convenience; the accessible path is the title button below */}
                     <button
                       type="button"
                       id={`open-item-${item.id}`}
@@ -365,7 +363,11 @@ export function WorklistPage() {
               ))}
             </tbody>
           </table>
-          {visibleItems.length === 0 && <p className="muted">Keine Vorgänge in dieser Ansicht.</p>}
+          {visibleItems.length === 0 && (
+            <p className="muted" style={{ padding: 12 }}>
+              Keine Vorgänge in dieser Ansicht.
+            </p>
+          )}
         </div>
       </div>
 
@@ -377,9 +379,11 @@ export function WorklistPage() {
             onChanged={refresh}
           />
         ) : (
-          <div className="panel empty-detail">
+          <div className="empty-detail">
             <p className="muted">
-              Vorgang aus der Liste wählen — Dokumentvorschau und Chat öffnen hier.
+              Vorgang aus der Liste wählen
+              <br />
+              Chat und Dokumentvorschau öffnen hier.
             </p>
           </div>
         )}

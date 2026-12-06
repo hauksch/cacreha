@@ -35,6 +35,15 @@ interface ToolCallView {
 
 const RUNNABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
 
+/** Document-targeted tools whose invocation switches the preview pane. */
+const DOC_FOLLOW_TOOLS = new Set([
+  "read_document",
+  "read_table",
+  "list_sheets",
+  "ocr_page",
+  "ocr_status",
+]);
+
 /** Chat stream entry. `rank` breaks timestamp ties: a tool call precedes the
     message it produced, a submission follows its submit_iff call. */
 type StreamEntry =
@@ -74,6 +83,8 @@ export function ItemWorkspace({
   const [toolCalls, setToolCalls] = useState<Map<string, ToolCallView>>(new Map());
   const chatRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  /** Document ids of this item — guards the tool-follow preview switch. */
+  const knownDocIds = useRef<Set<string>>(new Set());
   const canWork =
     item?.assigned_user_id === user?.id || user?.role === "teamleader" || user?.role === "admin";
 
@@ -82,6 +93,7 @@ export function ItemWorkspace({
       .item(itemId)
       .then((data) => {
         setItem(data);
+        knownDocIds.current = new Set(data.documents?.map((d) => d.docId) ?? []);
         // Default to the first document once metadata is available.
         setViewerDocId((current) => current ?? data.documents?.[0]?.docId);
       })
@@ -139,6 +151,17 @@ export function ItemWorkspace({
             }
           | undefined;
         if (payload?.type === "tool_execution_start" && payload.toolCallId) {
+          // Application feel: the document pane follows the agent's activity —
+          // a document-targeted tool call switches the preview to that doc.
+          const docId = payload.args?.doc_id;
+          if (
+            typeof payload.toolName === "string" &&
+            DOC_FOLLOW_TOOLS.has(payload.toolName) &&
+            typeof docId === "string" &&
+            knownDocIds.current.has(docId)
+          ) {
+            setViewerDocId(docId);
+          }
           setToolCalls((prev) => {
             const next = new Map(prev);
             next.set(payload.toolCallId!, {
@@ -286,28 +309,104 @@ export function ItemWorkspace({
 
   return (
     <>
-      {/* Document preview — left of the chat, the source of truth for review. */}
-      <div className="doc-pane">
-        <div className="panel">
-          <div className="right">
-            <strong>Dokument</strong>
-            {item && item.documents.length > 1 && (
-              <select
-                value={viewerDocId ?? ""}
-                onChange={(e) => setViewerDocId(e.target.value)}
-                style={{ flex: 1, minWidth: 0 }}
-              >
-                {item.documents.map((doc) => (
-                  <option key={doc.docId} value={doc.docId}>
-                    {doc.filename} ({doc.type})
-                  </option>
-                ))}
-              </select>
-            )}
-            <span className="spacer" style={{ flex: 1 }} />
-          </div>
+      {/* Chat — left of the document preview. */}
+      <div className="pane chat-pane">
+        <div className="pane-header">
+          <button
+            type="button"
+            className="icon"
+            onClick={onClose}
+            ref={closeRef}
+            title="Schließen (Esc)"
+          >
+            ✕
+          </button>
+          <strong>{item?.title ?? "…"}</strong>
+          {item && <span className={`badge ${item.status}`}>{item.status}</span>}
+          <span className="spacer" style={{ flex: 1 }} />
+          {user?.role === "admin" && item && (
+            <a
+              className="buttonlike"
+              href={api.itemTraceUrl(itemId)}
+              title="Klartext-Trace exportieren"
+            >
+              Trace
+            </a>
+          )}
+          {canWork && item && RUNNABLE.has(item.status) && (
+            <button type="button" className="primary" onClick={startRun}>
+              Agent starten
+            </button>
+          )}
+          {canWork && item?.status === "awaiting_signoff" && (
+            <button type="button" className="primary" onClick={signOff}>
+              Freigeben
+            </button>
+          )}
+          {canWork && item?.status === "ready_for_export" && (
+            <button type="button" className="danger" onClick={revokeSignOff}>
+              Freigabe widerrufen
+            </button>
+          )}
         </div>
-        <div className="panel doc-body">
+
+        <div className="chat" ref={chatRef}>
+          {isExported && (
+            <div className="verdict">
+              <strong>Vorgang ist exportiert und abgeschlossen.</strong>
+            </div>
+          )}
+          {stream.map((entry) => {
+            if (entry.kind === "message")
+              return <MessageBubble key={entry.message.id} message={entry.message} />;
+            if (entry.kind === "submission")
+              return <SubmissionCard key={entry.submission.id} submission={entry.submission} />;
+            return <ToolEntryRow key={entry.call.toolCallId} call={entry.call} />;
+          })}
+          {events.slice(-8).map((e) => (
+            <div key={e.id} className="event">
+              {e.text}
+            </div>
+          ))}
+        </div>
+        {canWork && !isExported && (
+          <div className="chat-composer">
+            <input
+              placeholder={
+                pendingQuestion
+                  ? "Antwort auf die Rückfrage… (Enter sendet)"
+                  : "Nachricht an den Agenten…"
+              }
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && send()}
+            />
+            <button type="button" className="primary" onClick={send}>
+              Senden
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Dokument — right of the chat, the source of truth for review. */}
+      <div className="pane doc-pane">
+        <div className="pane-header">
+          <strong>Dokument</strong>
+          {item && item.documents.length > 0 && (
+            <select
+              className="doc-header-select"
+              value={viewerDocId ?? ""}
+              onChange={(e) => setViewerDocId(e.target.value)}
+            >
+              {item.documents.map((doc) => (
+                <option key={doc.docId} value={doc.docId}>
+                  {doc.filename} ({doc.type})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="pane-body">
           {selectedDoc && item ? (
             <FileViewerBody
               itemId={itemId}
@@ -330,89 +429,6 @@ export function ItemWorkspace({
                 {item.metadata_set}
               </pre>
             </details>
-          )}
-        </div>
-      </div>
-
-      <div className="chat-pane">
-        <div className="panel">
-          <div className="right">
-            <button
-              type="button"
-              className="icon"
-              onClick={onClose}
-              ref={closeRef}
-              title="Schließen (Esc)"
-            >
-              ✕
-            </button>
-            <strong>{item?.title ?? "…"}</strong>
-            {item && <span className={`badge ${item.status}`}>{item.status}</span>}
-            <span className="spacer" style={{ flex: 1 }} />
-            {user?.role === "admin" && item && (
-              <a
-                className="buttonlike"
-                href={api.itemTraceUrl(itemId)}
-                title="Klartext-Trace exportieren"
-              >
-                Trace
-              </a>
-            )}
-            {canWork && item && RUNNABLE.has(item.status) && (
-              <button type="button" className="primary" onClick={startRun}>
-                Agent starten
-              </button>
-            )}
-            {canWork && item?.status === "awaiting_signoff" && (
-              <button type="button" className="primary" onClick={signOff}>
-                Freigeben
-              </button>
-            )}
-            {canWork && item?.status === "ready_for_export" && (
-              <button type="button" className="danger" onClick={revokeSignOff}>
-                Freigabe widerrufen
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="panel chat-panel">
-          <div className="chat" ref={chatRef}>
-            {isExported && (
-              <div className="verdict">
-                <strong>Vorgang ist exportiert und abgeschlossen.</strong>
-              </div>
-            )}
-            {stream.map((entry) => {
-              if (entry.kind === "message")
-                return <MessageBubble key={entry.message.id} message={entry.message} />;
-              if (entry.kind === "submission")
-                return <SubmissionCard key={entry.submission.id} submission={entry.submission} />;
-              return <ToolEntryRow key={entry.call.toolCallId} call={entry.call} />;
-            })}
-            {events.slice(-8).map((e) => (
-              <div key={e.id} className="event">
-                {e.text}
-              </div>
-            ))}
-          </div>
-          {canWork && !isExported && (
-            <div className="right" style={{ marginTop: 10 }}>
-              <input
-                style={{ flex: 1 }}
-                placeholder={
-                  pendingQuestion
-                    ? "Antwort auf die Rückfrage… (Enter sendet)"
-                    : "Nachricht an den Agenten…"
-                }
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && send()}
-              />
-              <button type="button" className="primary" onClick={send}>
-                Senden
-              </button>
-            </div>
           )}
         </div>
       </div>

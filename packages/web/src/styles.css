@@ -84,6 +84,33 @@ body {
   color: var(--text);
   font-size: 15px;
   line-height: 1.55;
+  /* Application shell: the viewport is the frame, panes scroll internally. */
+  height: 100vh;
+  overflow: hidden;
+}
+/* Styled scrollbars (Chromium + Firefox), desktop-only application. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 h1,
 h2,
@@ -130,9 +157,11 @@ textarea {
   display: flex;
   align-items: center;
   gap: 10px;
+  height: 48px;
+  flex: 0 0 auto;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-  padding: 10px 16px;
+  padding: 0 14px;
 }
 .topbar .spacer {
   flex: 1;
@@ -145,9 +174,19 @@ textarea {
 .muted {
   color: var(--muted);
 }
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
 .page {
+  /* Form-heavy screens scroll inside their own container, never the body. */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: 16px;
   max-width: 1200px;
+  width: 100%;
   margin: 0 auto;
 }
 .panel {
@@ -267,49 +306,214 @@ pre.json {
   font-size: 12px;
 }
 
+/* ── Application shell ────────────────────────────────────────────────────
+   The workspace fills the viewport below the topbar; every pane owns its
+   scrolling. Column order: Vorgänge | Chat | Dokument. */
 .split-layout {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) 3fr 3fr;
-  gap: 12px;
-  padding: 14px;
-  height: calc(100vh - 70px);
+  grid-template-columns: 320px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
-.work-detail {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  min-width: 0;
-  height: 100%;
-}
-.chat-pane,
-.doc-pane {
+
+/* Panes: one bordered container per column with a shared header language. */
+.pane {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   min-width: 0;
-  height: 100%;
   min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
 }
-.doc-pane {
+.pane-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  min-width: 0;
+}
+.pane-header strong {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pane-header .right,
+.pane-header .spacer {
+  min-width: 0;
+}
+.pane-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+.pane-body.flush {
+  padding: 0;
+}
+
+/* Vorgänge pane -------------------------------------------------------- */
+.list-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.list-toolbar select {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+.list-toolbar button {
+  padding: 4px 8px;
+  font-size: 13px;
+  margin-left: 0;
+}
+.list-body {
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
 }
+.list-body table.list {
+  width: 100%;
+  table-layout: fixed;
+}
+.list-body table.list th:first-child,
+.list-body table.list td:first-child {
+  width: 30px;
+}
+.list-body table.list th:nth-child(3),
+.list-body table.list td:nth-child(3) {
+  width: 110px;
+}
+.list-body table.list th {
+  padding: 5px 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.list-body table.list td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.list-body table.list tbody tr:last-child td {
+  border-bottom: none;
+}
+button.item-open {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.item-title {
+  display: block;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.item-open .kv {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.item-open:hover .item-title {
+  color: var(--accent);
+}
+.list-body tbody tr:hover td {
+  background: var(--hover);
+  cursor: pointer;
+}
+tr.selected td {
+  background: var(--user-msg);
+}
+.list-body tr.selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Bulk selection bar: one compact toolbar row. */
+.bulkbar {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.bulkbar strong {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.bulkbar select {
+  padding: 3px 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+.bulkbar button {
+  padding: 3px 8px;
+  font-size: 13px;
+  margin-left: 0;
+  white-space: nowrap;
+}
+
+/* Chat pane ------------------------------------------------------------- */
 .chat-pane {
   overflow: hidden;
 }
-.chat-pane .panel:last-child,
-.doc-pane .panel:last-child {
-  margin-bottom: 0;
-}
-.chat-panel {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
 .chat-pane .chat {
-  flex: 1;
-  min-height: 200px;
+  flex: 1 1 0;
+  min-height: 0;
   max-height: none;
+  padding: 10px 12px;
+}
+.chat-composer {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+}
+.chat-composer input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
 }
 /* IFF submissions appear inline in the chat as review cards. */
 .msg.submission {
@@ -324,99 +528,42 @@ pre.json {
 .msg.submission .findings {
   margin: 8px 0;
 }
-.list-pane {
-  position: sticky;
-  top: 14px;
-  max-height: calc(100vh - 100px);
-  overflow-y: auto;
-}
-.list-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+
+/* Dokument pane ---------------------------------------------------------- */
+.doc-header-select {
+  flex: 1;
   min-width: 0;
+  padding: 4px 6px;
+  font-size: 13px;
 }
-.list-panel {
-  padding: 0;
-  overflow-x: auto;
+.doc-pane .pane-body {
+  padding: 10px 12px;
 }
-.list-panel .list th {
-  border-bottom: 1px solid var(--line);
-}
-.bulkbar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
+
 /* The workspace renders its two panes directly into the split-layout grid
    (columns 2 and 3); the host itself must not create a box. */
 .detail-host {
   display: contents;
 }
-.detail-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
 .empty-detail {
-  min-height: 260px;
+  grid-column: 2 / -1;
   display: grid;
   place-items: center;
-}
-.item-title {
-  font-weight: 500;
-}
-/* Row-open button: styled as the plain title block, not as a chrome button. */
-button.item-open {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-button.item-open .item-title {
-  display: block;
-}
-button.item-open:hover .item-title {
-  color: var(--accent);
-}
-tr.selected td {
-  background: var(--user-msg);
-}
-.list-panel tbody tr:hover td {
-  background: var(--hover);
-  cursor: pointer;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
 }
 button.icon {
   padding: 2px 8px;
 }
-@media (max-width: 1200px) {
-  .split-layout {
-    grid-template-columns: 1fr;
-    height: auto;
-  }
-  .list-pane {
-    position: static;
-    max-height: none;
-  }
-  .work-detail {
-    grid-template-columns: 1fr;
-  }
-  .chat-pane,
-  .doc-pane {
-    height: auto;
-    overflow: visible;
-  }
-  .chat-pane .chat {
-    max-height: 60vh;
-  }
-}
 
+.doc-pane .viewer-frame,
+.doc-pane .viewer-image {
+  height: calc(100vh - 200px);
+  max-height: none;
+}
 .viewer-frame {
   width: 100%;
   height: 68vh;
