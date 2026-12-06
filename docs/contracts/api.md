@@ -29,6 +29,11 @@ Base URL: `/api/v1`. Two authentication realms:
 
 Upload by a clerk uses the same intake endpoint (session auth) and
 auto-assigns the creator; the creator may unassign themselves afterwards.
+
+**Item visibility rule**: chat messages, tool calls, submissions and runs of an
+item follow the item's visibility — a clerk can only read them for their own or
+unassigned items (`requireCanSee`); teamleaders/admins see everything. The
+batch export is restricted to teamleaders and above.
 **Manual creation:** the intake endpoint also accepts `{title}` with no
 files — an empty work item (`status: new`) that the clerk fills by
 appending documents afterwards.
@@ -37,10 +42,10 @@ appending documents afterwards.
 
 | Method | Path                     | Purpose                                                                                  |
 | ------ | ------------------------ | ---------------------------------------------------------------------------------------- |
-| GET    | `/runs/:id`              | Run status, usage (tokens/cost), tool-call stats.                                        |
+| GET    | `/runs/:id`              | clerk+; visibility follows the item. Run status, usage (tokens/cost), tool-call stats.   |
 | POST   | `/runs/:id/stop`         | Abort a running agent run.                                                               |
-| GET    | `/items/:id/submissions` | IFF submission history incl. rule findings and diffs.                                    |
-| POST   | `/export`                | `{item_ids}` or `{all_ready: true}` → ZIP (folders per item + `manifest.json`). Audited. |
+| GET    | `/items/:id/submissions` | clerk+ with item visibility. IFF submission history incl. rule findings.                 |
+| POST   | `/export`                | **teamleader+**. `{item_ids}` or `{all_ready: true}` → ZIP (folders per item + `manifest.json`). Audited. |
 
 ## Admin
 

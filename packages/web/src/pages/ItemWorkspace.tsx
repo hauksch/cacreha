@@ -78,7 +78,7 @@ export function ItemWorkspace({
   const [messages, setMessages] = useState<Message[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
-  const [wsConnected, setWsConnected] = useState(true);
+  const [wsConnected, setWsConnected] = useState(false);
   /** Transient live status lines with arrival timestamps for stream order. */
   const [events, setEvents] = useState<Array<{ id: number; text: string; at: string }>>([]);
   const eventSeq = useRef(0);
@@ -123,6 +123,7 @@ export function ItemWorkspace({
     setToolCalls(new Map());
     setDraft("");
     setViewerDocId(undefined);
+    setWsConnected(false);
     refresh();
     const close = openItemSocket(
       itemId,

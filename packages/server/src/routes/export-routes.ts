@@ -7,7 +7,7 @@ export function registerExportRoutes(app: FastifyInstance, ctx: RouteContext): v
 
   app.post(
     "/api/v1/export",
-    { preHandler: guards.requireUser("clerk") },
+    { preHandler: guards.requireUser("teamleader") },
     async (request, reply) => {
       const { item_ids, all_ready } = request.body as { item_ids?: string[]; all_ready?: boolean };
       const ids = all_ready

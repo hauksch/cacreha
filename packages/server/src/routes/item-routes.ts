@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { buildItemTrace } from "../trace.ts";
-import type { RouteContext } from "./helpers.ts";
+import { canSeeItem, type RouteContext } from "./helpers.ts";
 
 /** Intake, work-item CRUD, chat, runs, sign-off, assignment, deletion. */
 export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): void {
@@ -172,7 +172,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
 
   app.get(
     "/api/v1/items/:id/messages",
-    { preHandler: guards.requireUser("clerk") },
+    { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
     async (request) => {
       return services.items.messagesFor((request.params as { id: string }).id);
     },
@@ -182,7 +182,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
   // stream interleaves them at their chronological position.
   app.get(
     "/api/v1/items/:id/tool-calls",
-    { preHandler: guards.requireUser("clerk") },
+    { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
     async (request) => {
       const itemId = (request.params as { id: string }).id;
       return services.db.sqlite
@@ -359,7 +359,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
 
   app.get(
     "/api/v1/items/:id/submissions",
-    { preHandler: guards.requireUser("clerk") },
+    { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
     async (request) => {
       return services.db.sqlite
         .prepare(
@@ -376,6 +376,13 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     async (request, reply) => {
       const run = services.runs.runById((request.params as { id: string }).id);
       if (!run) return reply.code(404).send({ error: "not found" });
+      // Run details are PII-free, but visibility follows the item.
+      const item = services.items.getItem(run.work_item_id);
+      if (!item) return reply.code(404).send({ error: "not found" });
+      const user = request.user!;
+      if (user.role === "clerk" && !canSeeItem(item, user)) {
+        return reply.code(403).send({ error: "item is assigned to someone else" });
+      }
       return {
         ...run,
         usage: JSON.parse(run.usage_json),

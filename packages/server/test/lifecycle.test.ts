@@ -286,6 +286,48 @@ describe("intake and assignment", () => {
     expect(onExported.statusCode).toBe(409);
   });
 
+  it("clerks cannot read chat, submissions, tool-calls or runs of foreign items", async () => {
+    // anna's item with a chat message, submission and run.
+    const itemId = await createEmlItem(clerkCookie);
+    services.items.addMessage(itemId, null, "assistant", "interne Notiz", "text");
+    services.db.sqlite
+      .prepare(
+        "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES ('sub_foreign', ?, 'run_foreign', '{\"cases\":[]}', '{}', 1, 'accepted', ?)",
+      )
+      .run(itemId, new Date().toISOString());
+    services.db.sqlite
+      .prepare(
+        "INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, status, started_at) VALUES ('run_foreign', ?, 'u', 'm', 'medium', 'accepted', ?)",
+      )
+      .run(itemId, new Date().toISOString());
+
+    // ben (clerk, nicht zugewiesen) wird an allen vier Endpunkten abgewiesen.
+    for (const path of ["messages", "submissions", "tool-calls"]) {
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/v1/items/${itemId}/${path}`,
+        headers: authed(clerk2Cookie),
+      });
+      expect(res.statusCode, path).toBe(403);
+    }
+    const runRes = await app.inject({
+      method: "GET",
+      url: "/api/v1/runs/run_foreign",
+      headers: authed(clerk2Cookie),
+    });
+    expect(runRes.statusCode).toBe(403);
+
+    // Leitung sieht alles weiterhin.
+    for (const path of ["messages", "submissions", "tool-calls"]) {
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/v1/items/${itemId}/${path}`,
+        headers: authed(leaderCookie),
+      });
+      expect(res.statusCode, path).toBe(200);
+    }
+  });
+
   it("teamleader reassigns; clerks cannot assign others' items", async () => {
     const itemId = await createEmlItem(clerkCookie);
     const anna = services.auth.listUsers().find((u) => u.name === "anna")!;
@@ -449,10 +491,19 @@ describe("run → sign-off → export lifecycle", () => {
     expect(signoff.statusCode).toBe(200);
     expect(services.items.getItem(itemId)?.status).toBe("ready_for_export");
 
-    const exportRes = await app.inject({
+    // Batch export is a leadership action: clerks are refused, the
+    // assigned clerk's own leadership check runs via teamleader below.
+    const clerkExport = await app.inject({
       method: "POST",
       url: "/api/v1/export",
       headers: authed(clerkCookie),
+      payload: { all_ready: true },
+    });
+    expect(clerkExport.statusCode).toBe(403);
+    const exportRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/export",
+      headers: authed(leaderCookie),
       payload: { all_ready: true },
     });
     expect(exportRes.statusCode).toBe(200);
