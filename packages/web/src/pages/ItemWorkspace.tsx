@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type ManifestEntry,
@@ -6,6 +6,7 @@ import {
   openItemSocket,
   type RuleFinding,
   type Submission,
+  type ToolCallRow,
   type WorkItem,
 } from "../api.ts";
 import { useAuth } from "../auth.tsx";
@@ -26,15 +27,19 @@ interface ToolCallView {
   argsSummary: string;
   running: boolean;
   isError: boolean;
-  durationMs?: number;
+  durationMs?: number | null;
+  /** Stream sort key: execution time (persisted server time or live arrival). */
+  at: string;
 }
 
 const RUNNABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
 
-/** Chat or stream entry, ordered by timestamp. */
+/** Chat stream entry. `rank` breaks timestamp ties: a tool call precedes the
+    message it produced, a submission follows its submit_iff call. */
 type StreamEntry =
-  | { at: string; sort: number; kind: "message"; message: Message }
-  | { at: string; sort: number; kind: "submission"; submission: Submission };
+  | { at: string; rank: number; idx: number; kind: "message"; message: Message }
+  | { at: string; rank: number; idx: number; kind: "submission"; submission: Submission }
+  | { at: string; rank: number; idx: number; kind: "tool"; call: ToolCallView };
 
 /**
  * The embedded workspace for one work item: document preview on the left,
@@ -61,7 +66,9 @@ export function ItemWorkspace({
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [draft, setDraft] = useState("");
   const [events, setEvents] = useState<string[]>([]);
-  const [toolCalls, setToolCalls] = useState<ToolCallView[]>([]);
+  // Tool calls by agent toolCallId: history from the server merged with live
+  // WS events, so entries sit at their chronological position in the stream.
+  const [toolCalls, setToolCalls] = useState<Map<string, ToolCallView>>(new Map());
   const chatRef = useRef<HTMLDivElement>(null);
   const canWork =
     item?.assigned_user_id === user?.id || user?.role === "teamleader" || user?.role === "admin";
@@ -83,6 +90,9 @@ export function ItemWorkspace({
       .submissions(itemId)
       .then(setSubmissions)
       .catch(() => {});
+    api.toolCalls(itemId).then((rows) => {
+      setToolCalls((prev) => mergeToolCallHistory(prev, rows));
+    });
   }, [itemId]);
 
   useEffect(() => {
@@ -90,7 +100,7 @@ export function ItemWorkspace({
     setMessages([]);
     setSubmissions([]);
     setEvents([]);
-    setToolCalls([]);
+    setToolCalls(new Map());
     setDraft("");
     setViewerDocId(undefined);
     refresh();
@@ -124,30 +134,33 @@ export function ItemWorkspace({
             }
           | undefined;
         if (payload?.type === "tool_execution_start" && payload.toolCallId) {
-          setToolCalls((prev) => [
-            ...prev.filter((t) => t.toolCallId !== payload.toolCallId),
-            {
+          setToolCalls((prev) => {
+            const next = new Map(prev);
+            next.set(payload.toolCallId!, {
               toolCallId: payload.toolCallId!,
               tool: payload.toolName ?? "?",
               argsSummary: describeArgs(payload.toolName ?? "", payload.args),
               running: true,
               isError: false,
-            },
-          ]);
+              durationMs: null,
+              at: new Date().toISOString(),
+            });
+            return next;
+          });
         }
         if (payload?.type === "tool_execution_end" && payload.toolCallId) {
-          setToolCalls((prev) =>
-            prev.map((t) =>
-              t.toolCallId === payload.toolCallId
-                ? {
-                    ...t,
-                    running: false,
-                    isError: payload.isError === true,
-                    durationMs: payload.durationMs,
-                  }
-                : t,
-            ),
-          );
+          setToolCalls((prev) => {
+            const current = prev.get(payload.toolCallId!);
+            if (!current) return prev;
+            const next = new Map(prev);
+            next.set(payload.toolCallId!, {
+              ...current,
+              running: false,
+              isError: payload.isError === true,
+              durationMs: payload.durationMs ?? null,
+            });
+            return next;
+          });
         }
         if (payload?.type === "message_end") refresh();
       }
@@ -211,22 +224,47 @@ export function ItemWorkspace({
       .catch((err: Error) => alert(err.message));
   const isExported = item?.status === "exported";
 
-  // Chat stream: messages and IFF submissions interleaved in order.
-  const stream: StreamEntry[] = [
-    ...messages.map((message, i): StreamEntry => {
-      // created_at can collide (ask_user + question share the second); keep
-      // the array order for ties via the index as sub-sort.
-      return { at: message.created_at, sort: i, kind: "message", message };
-    }),
-    ...submissions.map(
-      (submission, i): StreamEntry => ({
-        at: submission.created_at,
-        sort: 1000 + i,
-        kind: "submission",
-        submission,
-      }),
-    ),
-  ].sort((a, b) => (a.at === b.at ? a.sort - b.sort : a.at < b.at ? -1 : 1));
+  // Chat stream: tool calls, messages and IFF submissions interleaved in
+  // execution order (ties broken by rank, then insertion index).
+  const stream = useMemo<StreamEntry[]>(() => {
+    const entries: StreamEntry[] = [
+      ...messages.map(
+        (message, i): StreamEntry => ({
+          at: message.created_at,
+          rank: 1,
+          idx: i,
+          kind: "message",
+          message,
+        }),
+      ),
+      ...submissions.map(
+        (submission, i): StreamEntry => ({
+          at: submission.created_at,
+          rank: 2,
+          idx: i,
+          kind: "submission",
+          submission,
+        }),
+      ),
+      ...[...toolCalls.values()].map(
+        (call, i): StreamEntry => ({
+          at: call.at,
+          rank: 0,
+          idx: i,
+          kind: "tool",
+          call,
+        }),
+      ),
+    ];
+    entries.sort((a, b) =>
+      a.at === b.at ? (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx) : a.at < b.at ? -1 : 1,
+    );
+    return entries;
+  }, [messages, submissions, toolCalls]);
+
+  useEffect(() => {
+    chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight });
+  }, [stream, events]);
 
   const selectedDoc = item?.documents.find((d) => d.docId === viewerDocId);
 
@@ -314,29 +352,13 @@ export function ItemWorkspace({
                 <strong>Vorgang ist exportiert und abgeschlossen.</strong>
               </div>
             )}
-            {stream.map((entry) =>
-              entry.kind === "message" ? (
-                <MessageBubble key={entry.message.id} message={entry.message} />
-              ) : (
-                <SubmissionCard key={entry.submission.id} submission={entry.submission} />
-              ),
-            )}
-            {toolCalls.length > 0 && (
-              <div className="tool-feed">
-                {toolCalls.map((t) => (
-                  <div key={t.toolCallId} className={`tool-entry ${t.isError ? "tool-error" : ""}`}>
-                    <span className={`tool-dot ${t.running ? "tool-running" : ""}`} />
-                    <strong>{TOOL_LABELS[t.tool] ?? t.tool}</strong>
-                    {t.argsSummary && <span className="kv"> — {t.argsSummary}</span>}
-                    <span className="kv tool-state">
-                      {t.running
-                        ? "läuft…"
-                        : `${t.isError ? "Fehler" : "ok"}${t.durationMs !== undefined ? `, ${(t.durationMs / 1000).toFixed(1)} s` : ""}`}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {stream.map((entry) => {
+              if (entry.kind === "message")
+                return <MessageBubble key={entry.message.id} message={entry.message} />;
+              if (entry.kind === "submission")
+                return <SubmissionCard key={entry.submission.id} submission={entry.submission} />;
+              return <ToolEntryRow key={entry.call.toolCallId} call={entry.call} />;
+            })}
             {events.slice(-8).map((e, i) => (
               <div key={`ev-${i}`} className="event">
                 {e}
@@ -392,6 +414,45 @@ function describeArgs(tool: string, args: Record<string, unknown> | undefined): 
   if (Array.isArray(iff.cases)) parts.push(`${iff.cases.length} Fall/Fälle`);
   if (parts.length === 0 && tool === "list_documents") parts.push("alle Dokumente");
   return parts.join(", ");
+}
+
+/** Fold persisted tool-call rows into the live view; a still-running live
+    entry is never clobbered by its (duration-less) history row. */
+function mergeToolCallHistory(
+  live: Map<string, ToolCallView>,
+  rows: ToolCallRow[],
+): Map<string, ToolCallView> {
+  const next = new Map(live);
+  for (const row of rows) {
+    if (!row.tool_call_id) continue; // legacy/seeded rows without an event id
+    const current = next.get(row.tool_call_id);
+    if (current?.running) continue;
+    next.set(row.tool_call_id, {
+      toolCallId: row.tool_call_id,
+      tool: row.tool,
+      argsSummary: row.args_summary ?? current?.argsSummary ?? "",
+      running: false,
+      isError: row.is_error === 1,
+      durationMs: row.duration_ms,
+      at: row.created_at ?? current?.at ?? new Date().toISOString(),
+    });
+  }
+  return next;
+}
+
+function ToolEntryRow({ call }: { call: ToolCallView }) {
+  return (
+    <div className={`tool-entry ${call.isError ? "tool-error" : ""}`}>
+      <span className={`tool-dot ${call.running ? "tool-running" : ""}`} />
+      <strong>{TOOL_LABELS[call.tool] ?? call.tool}</strong>
+      {call.argsSummary && <span className="kv"> — {call.argsSummary}</span>}
+      <span className="kv tool-state">
+        {call.running
+          ? "läuft…"
+          : `${call.isError ? "Fehler" : "ok"}${call.durationMs != null ? `, ${(call.durationMs / 1000).toFixed(1)} s` : ""}`}
+      </span>
+    </div>
+  );
 }
 
 function describeEvent(envelope: Record<string, unknown>): string {

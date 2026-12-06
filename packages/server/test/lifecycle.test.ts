@@ -312,11 +312,14 @@ describe("run → sign-off → export lifecycle", () => {
     const runBody = run.json() as {
       status: string;
       usage: { input: number };
-      tool_calls: Array<{ tool: string }>;
+      tool_calls: Array<{ tool: string; args_summary: string | null }>;
     };
     expect(runBody.status).toBe("accepted");
     expect(runBody.usage.input).toBeGreaterThan(0);
     expect(runBody.tool_calls.map((t) => t.tool)).toContain("submit_iff");
+    expect(runBody.tool_calls.some((t) => t.tool === "submit_iff" && t.args_summary !== null)).toBe(
+      true,
+    );
 
     // Another clerk may not sign off someone else's item.
     const denied = await app.inject({
@@ -395,6 +398,28 @@ describe("run → sign-off → export lifecycle", () => {
     }
     expect(services.items.getItem(itemId)?.status).toBe("awaiting_signoff");
     expect(services.runs.runById(runId)?.status).toBe("accepted");
+
+    // Tool calls are persisted at event time and exposed for the chat stream:
+    // the ask_user row carries its timestamp + summary and precedes the
+    // question message it produced.
+    const toolRows = await app.inject({
+      method: "GET",
+      url: `/api/v1/items/${itemId}/tool-calls`,
+      headers: authed(clerkCookie),
+    });
+    expect(toolRows.statusCode).toBe(200);
+    const tools = toolRows.json() as Array<{
+      tool: string;
+      tool_call_id: string | null;
+      args_summary: string | null;
+      created_at: string | null;
+    }>;
+    expect(tools.map((t) => t.tool)).toEqual(["ask_user", "submit_iff"]);
+    expect(tools[0]?.tool_call_id).toBeTruthy();
+    expect(tools[0]?.created_at).toBeTruthy();
+    expect(tools[0]?.args_summary).toContain("Welche Kostenart");
+    const question = services.items.messagesFor(itemId).find((m) => m.kind === "question")!;
+    expect(tools[0]!.created_at! <= question.created_at).toBe(true);
   });
 });
 

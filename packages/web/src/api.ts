@@ -23,6 +23,17 @@ export interface Message {
   created_at: string;
 }
 
+/** Persisted tool call (history), ordered by execution time. */
+export interface ToolCallRow {
+  tool_call_id: string | null;
+  run_id: string;
+  tool: string;
+  args_summary: string | null;
+  duration_ms: number | null;
+  is_error: number;
+  created_at: string | null;
+}
+
 export interface Submission {
   id: string;
   accepted: number;
@@ -178,6 +189,7 @@ export const api = {
     return response.text();
   },
   messages: (id: string) => request<Message[]>("GET", `/api/v1/items/${id}/messages`),
+  toolCalls: (id: string) => request<ToolCallRow[]>("GET", `/api/v1/items/${id}/tool-calls`),
   sendMessage: (id: string, content: string, messageId?: string) =>
     request<{ id?: string }>("POST", `/api/v1/items/${id}/messages`, {
       content,

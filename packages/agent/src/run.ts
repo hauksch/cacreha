@@ -25,7 +25,7 @@ import {
   type UsageSummary,
 } from "./types.ts";
 
-function argsDigest(args: unknown): { digest: string; length: number } {
+export function argsDigest(args: unknown): { digest: string; length: number } {
   const json = JSON.stringify(args) ?? "";
   return {
     digest: createHash("sha256").update(json).digest("hex").slice(0, 16),
@@ -164,6 +164,7 @@ export async function runCaseAgent(options: RunCaseAgentOptions): Promise<AgentR
       pendingArgs.delete(event.toolCallId);
       toolCalls.push({
         seq: seq++,
+        toolCallId: event.toolCallId,
         tool: event.toolName,
         argsDigest: digest,
         argsLength: length,

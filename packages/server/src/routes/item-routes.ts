@@ -121,6 +121,23 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     },
   );
 
+  // Tool calls across all runs of the item, in execution order — the chat
+  // stream interleaves them at their chronological position.
+  app.get(
+    "/api/v1/items/:id/tool-calls",
+    { preHandler: guards.requireUser("clerk") },
+    async (request) => {
+      const itemId = (request.params as { id: string }).id;
+      return services.db.sqlite
+        .prepare(
+          `SELECT tc.tool_call_id, tc.run_id, tc.tool, tc.args_summary, tc.duration_ms, tc.is_error, tc.created_at
+           FROM tool_calls tc JOIN agent_runs r ON r.id = tc.run_id
+           WHERE r.work_item_id = ? ORDER BY tc.created_at, tc.id`,
+        )
+        .all(itemId);
+    },
+  );
+
   app.post(
     "/api/v1/items/:id/runs",
     { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },

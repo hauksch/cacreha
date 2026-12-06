@@ -151,6 +151,14 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (sha256, page, langs)
   );
   `,
+
+  // 003 — tool calls carry their agent event id, a display summary and a
+  // timestamp so the chat can interleave them at their chronological position.
+  `
+  ALTER TABLE tool_calls ADD COLUMN tool_call_id TEXT;
+  ALTER TABLE tool_calls ADD COLUMN args_summary TEXT;
+  ALTER TABLE tool_calls ADD COLUMN created_at TEXT;
+  `,
 ];
 
 export class Db {

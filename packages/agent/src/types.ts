@@ -17,6 +17,8 @@ export interface RunCallbacks {
 
 export interface ToolCallRecord {
   seq: number;
+  /** Correlates the record with agent events (and persisted rows). */
+  toolCallId: string;
   tool: string;
   /** SHA-256 digest of the JSON arguments — never the raw args (PII). */
   argsDigest: string;

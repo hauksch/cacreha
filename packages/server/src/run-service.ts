@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type AgentRunResult,
+  argsDigest,
   type ExperimentDefinition,
   type OcrProvider,
   resolveVariant,
@@ -309,7 +310,33 @@ export class RunService {
     const pendingAsk = new Map<string, PendingQuestion>();
     let askReplyIndex = 0;
     const assistantTexts: string[] = [];
+    // Tool calls are persisted at event time (timestamp + display summary) so
+    // the chat can interleave them at their chronological position.
+    let toolSeq = 0;
+    const insertTool = this.#db.sqlite.prepare(
+      `INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, tool_call_id, args_summary, created_at)
+       VALUES (?, ?, ?, ?, ?, NULL, 0, ?, ?, ?)`,
+    );
+    const finishTool = this.#db.sqlite.prepare(
+      "UPDATE tool_calls SET duration_ms = ?, is_error = ? WHERE run_id = ? AND tool_call_id = ?",
+    );
     const onEvent = (event: AgentEvent): void => {
+      if (event.type === "tool_execution_start") {
+        const { digest, length } = argsDigest(event.args);
+        insertTool.run(
+          runId,
+          toolSeq++,
+          event.toolName,
+          digest,
+          length,
+          event.toolCallId,
+          describeToolArgs(event.toolName, event.args),
+          now(),
+        );
+      }
+      if (event.type === "tool_execution_end") {
+        finishTool.run(event.durationMs ?? null, event.isError ? 1 : 0, runId, event.toolCallId);
+      }
       if (
         event.type === "message_end" &&
         (event.message as { role?: string }).role === "assistant"
@@ -435,7 +462,6 @@ export class RunService {
         result.endedReason ?? null,
         runId,
       );
-    this.recordToolCalls(runId, result.toolCalls);
     for (const text of assistantTexts) {
       this.#items.addMessage(itemId, runId, "assistant", text, "text");
     }
@@ -483,32 +509,39 @@ export class RunService {
       .get(runId) as never;
   }
 
-  toolCallsFor(
-    runId: string,
-  ): Array<{ tool: string; args_digest: string; duration_ms: number | null; is_error: number }> {
+  toolCallsFor(runId: string): Array<{
+    tool: string;
+    args_digest: string;
+    duration_ms: number | null;
+    is_error: number;
+    tool_call_id: string | null;
+    args_summary: string | null;
+    created_at: string | null;
+  }> {
     return this.#db.sqlite
       .prepare(
-        "SELECT tool, args_digest, duration_ms, is_error FROM tool_calls WHERE run_id = ? ORDER BY seq",
+        "SELECT tool, args_digest, duration_ms, is_error, tool_call_id, args_summary, created_at FROM tool_calls WHERE run_id = ? ORDER BY seq",
       )
       .all(runId) as never;
   }
+}
 
-  /** Persist tool-call records from a finished result (called by the queue runner). */
-  recordToolCalls(runId: string, toolCalls: AgentRunResult["toolCalls"]): void {
-    for (const call of toolCalls) {
-      this.#db.sqlite
-        .prepare(
-          "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        )
-        .run(
-          runId,
-          call.seq,
-          call.tool,
-          call.argsDigest,
-          call.argsLength,
-          call.durationMs ?? null,
-          call.isError ? 1 : 0,
-        );
-    }
-  }
+/**
+ * Compact German display summary of a tool call's arguments for the chat
+ * stream (mirrors the web client's live rendering for persisted history).
+ */
+export function describeToolArgs(tool: string, args: unknown): string {
+  if (typeof args !== "object" || args === null) return "";
+  const a = args as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof a.query === "string") parts.push(`„${a.query.slice(0, 60)}“`);
+  if (typeof a.doc_id === "string") parts.push(a.doc_id);
+  if (typeof a.section === "string") parts.push(a.section);
+  if (typeof a.sheet === "string") parts.push(a.sheet);
+  if (typeof a.question === "string") parts.push(`„${a.question.slice(0, 70)}…“`);
+  if (typeof a.page === "number") parts.push(`Seite ${a.page}`);
+  if (Array.isArray((a as { cases?: unknown[] }).cases))
+    parts.push(`${(a as { cases: unknown[] }).cases.length} Fall/Fälle`);
+  if (parts.length === 0 && tool === "list_documents") parts.push("alle Dokumente");
+  return parts.join(", ");
 }

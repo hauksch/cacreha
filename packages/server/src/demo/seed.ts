@@ -253,9 +253,20 @@ function seedRunHistory(db: Db, userId: string): void {
     tools.forEach((tool, seq) => {
       db.sqlite
         .prepare(
-          "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, tool_call_id, args_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .run(runId, seq, tool, uuid().slice(0, 16), 40, 120 + seq * 80, 0);
+        .run(
+          runId,
+          seq,
+          tool,
+          uuid().slice(0, 16),
+          40,
+          120 + seq * 80,
+          0,
+          `seed_${runId}_${seq}`,
+          tool === "list_documents" ? "alle Dokumente" : null,
+          nowMinus(run.hoursAgo - 1),
+        );
     });
     // Rejected submissions feed the violations histogram (control only).
     for (let r = 0; r < run.rejections; r++) {

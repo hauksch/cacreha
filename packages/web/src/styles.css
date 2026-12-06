@@ -177,6 +177,13 @@ table.list td {
   max-height: 60vh;
   overflow-y: auto;
 }
+/* Anchor the conversation to the bottom (messenger-style): the spacer eats
+   free space above; once content overflows it collapses and scrolling works
+   from the top as usual. */
+.chat::before {
+  content: "";
+  margin-top: auto;
+}
 .msg {
   padding: 8px 12px;
   border-radius: 8px;
@@ -501,6 +508,12 @@ button.icon {
   padding: 8px 10px;
   background: var(--soft);
   border-radius: 8px;
+}
+/* Inline tool entries in the chat stream (one row per call). */
+.chat > .tool-entry {
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 6px 10px;
 }
 .tool-entry {
   display: flex;
