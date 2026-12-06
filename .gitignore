@@ -3,7 +3,7 @@ dist/
 *.log
 .env
 .env.*
-data/
+data/*
 !data/eval/
 coverage/
 .DS_Store

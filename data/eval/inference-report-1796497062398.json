@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "key": "s3-schuldnermeinschaft",
+      "status": "accepted",
+      "accepted": true,
+      "turns": 4,
+      "asks": 0,
+      "rejections": 0,
+      "inputTokens": 16005,
+      "outputTokens": 1917,
+      "durationMs": 39904,
+      "tools": [
+        "read_document",
+        "read_document",
+        "submit_iff"
+      ],
+      "questions": []
+    }
+  ],
+  "summary": "### Inference-Eval (glm-5.3-flash, high)\n| Szenario | Status | Akzeptiert | Turns | Rückfragen | Ablehnungen | Tokens in/out | Dauer |\n|---|---|---|---|---|---|---|---|\n| s3-schuldnermeinschaft | accepted | ✓ | 4 | 0 | 0 | 16005/1917 | 39.9s |"
+}

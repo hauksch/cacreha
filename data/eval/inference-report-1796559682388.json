@@ -1,0 +1,29 @@
+{
+  "model": "glm-5.3-flash",
+  "thinking": "high",
+  "prompt_fingerprint": "841390b3c3f4408c",
+  "results": [
+    {
+      "key": "s7-conflicting-docs",
+      "status": "accepted",
+      "accepted": true,
+      "turns": 5,
+      "asks": 1,
+      "rejections": 0,
+      "inputTokens": 13539,
+      "outputTokens": 2163,
+      "durationMs": 44703,
+      "tools": [
+        "read_document",
+        "read_document",
+        "search_text",
+        "ask_user",
+        "submit_iff"
+      ],
+      "questions": [
+        "Die Rechnung RE-2026-310 (05.03.2026) ist mit 850,00 EUR erfasst, die Korrektur-PDF sagt aber nur „Der korrekte Rechnungsbetrag weicht von der Rechnung ab“ — ohne den neuen Betrag zu nennen. Welcher Betrag soll als Hauptforderung erfasst werden?"
+      ]
+    }
+  ],
+  "summary": "### Inference-Eval (glm-5.3-flash, high)\n| Szenario | Status | Akzeptiert | Turns | Rückfragen | Ablehnungen | Tokens in/out | Dauer |\n|---|---|---|---|---|---|---|---|\n| s7-conflicting-docs | accepted | ✓ | 5 | 1 | 0 | 13539/2163 | 44.7s |"
+}
