@@ -3,6 +3,15 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
+  esbuild: {
+    // Supply-chain hygiene: no console/debugger output in production code
+    // (there are none in src — keep it that way).
+    drop: ["console", "debugger"],
+  },
+  build: {
+    // No source maps in shipped bundles.
+    sourcemap: false,
+  },
   server: {
     port: 5173,
     proxy: {

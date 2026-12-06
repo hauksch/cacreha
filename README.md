@@ -67,7 +67,9 @@ cost-gated eval against the real LLM exists: `npm run e2e:ai`.
 ## Production
 
 Deployment, environment variables, backups, shutdown behavior, crash recovery and
-security notes are collected in [docs/operations.md](./docs/operations.md). Short form:
+security notes are collected in [docs/operations.md](./docs/operations.md); the
+dependency & supply-chain review (inventory, audit posture, policies) lives in
+[docs/dependencies.md](./docs/dependencies.md). Short form:
 single-node process (`npm start`), `CCH_ADMIN_PASSWORD` on first boot, model configured
 in Verwaltung, `npm run db:backup` on a timer, `/healthz` for liveness, SIGTERM triggers
 a graceful shutdown with bounded wait for active runs; crashed runs are recovered at the

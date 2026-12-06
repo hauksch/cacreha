@@ -142,12 +142,12 @@ function MailView({
 }) {
   const [sections, setSections] = useState<DocSections | null>(null);
   const [htmlMode, setHtmlMode] = useState(false);
-  const [html, setHtml] = useState<string | null>(null);
+  const [hasHtml, setHasHtml] = useState(false);
 
   useEffect(() => {
     setSections(null);
     setHtmlMode(false);
-    setHtml(null);
+    setHasHtml(false);
     api
       .fetchDocSections(itemId, doc.docId)
       .then(setSections)
@@ -155,16 +155,16 @@ function MailView({
   }, [itemId, doc.docId]);
 
   const toggleHtml = useCallback(() => {
-    if (html !== null) {
-      setHtmlMode((v) => !v);
+    if (!hasHtml) {
+      // Probe once: the endpoint 404s when no HTML alternative exists.
+      api.fetchMailHtml(itemId, doc.docId).then((body) => {
+        setHasHtml(body !== null);
+        setHtmlMode(body !== null);
+      });
       return;
     }
-    api.fetchMailHtml(itemId, doc.docId).then((body) => {
-      if (body === null) return;
-      setHtml(body);
-      setHtmlMode(true);
-    });
-  }, [itemId, doc.docId, html]);
+    setHtmlMode((v) => !v);
+  }, [itemId, doc.docId, hasHtml]);
 
   const entry = manifest.find((m) => m.docId === doc.docId);
   const attachmentDocs = (entry?.children ?? [])
@@ -182,14 +182,16 @@ function MailView({
         </button>
         <span className="kv">
           HTML wird in einem skriptfreien, isolierten Rahmen dargestellt (keine Skripte, kein
-          Seitenzugriff).
+          Seitenzugriff, eigene CSP).
         </span>
       </div>
-      {htmlMode && html !== null ? (
+      {htmlMode ? (
+        // Loaded from the endpoint (not srcDoc): the mail document carries its
+        // own response CSP; the sandbox strips scripts and origin entirely.
         <iframe
           className="viewer-frame"
           sandbox=""
-          srcDoc={html}
+          src={api.mailHtmlUrl(itemId, doc.docId)}
           title={`${doc.filename} (HTML)`}
         />
       ) : (

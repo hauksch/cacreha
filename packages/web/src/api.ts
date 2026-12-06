@@ -186,6 +186,9 @@ export const api = {
   /** Raw file bytes for the builtin viewers (<iframe>/<img>) — same-origin cookies apply. */
   fileContentUrl: (itemId: string, docId: string) =>
     `/api/v1/items/${itemId}/files/${docId}/content`,
+  /** Mail HTML endpoint used as the sandboxed iframe `src` (carries its own CSP). */
+  mailHtmlUrl: (itemId: string, docId: string) =>
+    `/api/v1/items/${itemId}/files/${docId}/mail-html`,
   fetchGrid: (
     itemId: string,
     docId: string,

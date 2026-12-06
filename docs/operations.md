@@ -45,6 +45,16 @@ Single-node by design (SQLite WAL, local file store). Run one process under a pr
 manager; terminate TLS and serve static assets at your proxy or let the server serve the
 built SPA (`packages/web/dist`).
 
+Production install (reproducible, lockfile-driven — see
+[dependencies.md](./dependencies.md) for the supply-chain policy):
+
+```bash
+npm ci                 # build + test environment
+npm run verify         # typecheck + lint + offline tests + web build
+npm ci --omit=dev      # prune to runtime dependencies (tsx is a runtime dep)
+npm start
+```
+
 Minimal systemd unit:
 
 ```ini
@@ -130,5 +140,12 @@ log lines).
 - Admin-supplied conversion scripts run in a hardened `node:vm` sandbox (no require/
   process/network, 5 s wall clock) — but they are admin-authored code: treat admin
   accounts accordingly.
+- Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+  no-referrer`, `X-Frame-Options: SAMEORIGIN`; HTML responses get a restrictive CSP
+  (`script-src 'self'`, no inline). Mail HTML renders in a `sandbox=""` iframe loaded
+  from the endpoint directly — script-free, opaque origin, its own response CSP.
+- Supply chain: lockfile-committed, `npm ci` installs, `engine-strict`, zero install
+  scripts in the tree, dependency review + accepted-findings rationale in
+  [dependencies.md](./dependencies.md). Re-run `npm audit` on every dependency change.
 - Keep the host patched; the only outbound integrations are the configured LLM endpoint
   and (read) your mail fetcher via the system API.

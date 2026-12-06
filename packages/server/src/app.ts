@@ -40,6 +40,37 @@ function registerAuthHook(app: FastifyInstance, services: AppServices): void {
   });
 }
 
+/**
+ * Baseline security headers on every response; a restrictive CSP on HTML.
+ * The SPA has no inline scripts/styles (Vite emits files), and framed
+ * documents (PDF preview, mail HTML) are same-origin endpoints that carry
+ * their own response CSP inside `<iframe sandbox>`.
+ */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
+
+function registerSecurityHeaders(app: FastifyInstance): void {
+  app.addHook("onSend", async (_request, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("X-Frame-Options", "SAMEORIGIN");
+    const type = reply.getHeader("content-type");
+    if (typeof type === "string" && type.includes("text/html")) {
+      reply.header("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+    }
+  });
+}
+
 export async function buildApp(
   services: AppServices,
   config: ServerConfig,
@@ -55,6 +86,7 @@ export async function buildApp(
   await app.register(fastifyWebsocket);
 
   registerAuthHook(app, services);
+  registerSecurityHeaders(app);
 
   const guards = makeGuards(services);
   const ctx = { services, guards };
