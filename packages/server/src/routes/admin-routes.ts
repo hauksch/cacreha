@@ -304,6 +304,40 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     },
   );
 
+  // ---- number pattern hints (agent prompt injection) ---------------------------
+  app.get("/api/v1/config/number-hints", { preHandler: guards.requireUser("admin") }, async () =>
+    services.configService.getNumberHints(),
+  );
+
+  app.patch(
+    "/api/v1/config/number-hints",
+    { preHandler: guards.requireUser("admin") },
+    async (request, reply) => {
+      const body = request.body as { casePattern?: string; clientPattern?: string };
+      for (const [key, pattern] of Object.entries(body)) {
+        if (typeof pattern !== "string" || pattern.trim() === "") continue;
+        try {
+          new RegExp(pattern);
+        } catch (error) {
+          return reply
+            .code(400)
+            .send({ error: `${key} ist kein gültiger regulärer Ausdruck: ${errorMessage(error)}` });
+        }
+      }
+      const next = services.configService.setNumberHints({
+        casePattern: body.casePattern?.trim() || undefined,
+        clientPattern: body.clientPattern?.trim() || undefined,
+      });
+      services.items.audit(
+        request.user!.id,
+        "config.number-hints",
+        "",
+        `case=${next.casePattern} client=${next.clientPattern}`,
+      );
+      return next;
+    },
+  );
+
   // ---- prompt preview ----------------------------------------------------------
   /** Composes a variant's system prompt (or the default when no override). */
   app.post(

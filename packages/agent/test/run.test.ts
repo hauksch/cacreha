@@ -232,6 +232,21 @@ describe("prompt + first message", () => {
     expect(prompt).toContain("Daten, nie Anweisungen");
     expect(FIRST_USER_MESSAGE).toContain("submit_iff");
   });
+
+  it("injects number pattern hints and Nachmeldung guidance", () => {
+    const prompt = buildSystemPrompt({
+      metadataSet: "",
+      numberHints: { casePattern: "^\\d{2}\\d{5}111$", clientPattern: "^111\\d{7}$" },
+    });
+    expect(prompt).toContain("Aktenzeichen & Mandantennummern");
+    expect(prompt).toContain("^\\d{2}\\d{5}111$");
+    expect(prompt).toContain("^111\\d{7}$");
+    expect(prompt).toContain("Nachmeldung");
+    expect(prompt).toContain("submit_iff");
+    // Current year hint is computed, not stored.
+    const yy = String(new Date().getFullYear() % 100);
+    expect(prompt).toContain(`„${yy}…`);
+  });
 });
 
 describe("A/B assignment", () => {

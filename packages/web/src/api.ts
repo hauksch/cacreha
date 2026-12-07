@@ -309,6 +309,14 @@ export const api = {
       "/api/v1/config/export-adapter/test",
       draft ?? {},
     ),
+  getNumberHints: () =>
+    request<{ casePattern: string; clientPattern: string }>("GET", "/api/v1/config/number-hints"),
+  setNumberHints: (patch: { casePattern?: string; clientPattern?: string }) =>
+    request<{ casePattern: string; clientPattern: string }>(
+      "PATCH",
+      "/api/v1/config/number-hints",
+      patch,
+    ),
   promptPreview: (patch?: { prepend?: string; override?: string; append?: string }) =>
     request<{ prompt: string }>("POST", "/api/v1/config/prompt-preview", patch ?? {}),
   itemTraceUrl: (itemId: string) => `/api/v1/items/${itemId}/trace`,

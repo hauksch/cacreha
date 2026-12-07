@@ -10,7 +10,12 @@ import {
   type ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, Model, Usage } from "@earendil-works/pi-ai";
-import { buildSystemPrompt, FIRST_USER_MESSAGE, type PromptPatch } from "./prompt.ts";
+import {
+  buildSystemPrompt,
+  FIRST_USER_MESSAGE,
+  type NumberHints,
+  type PromptPatch,
+} from "./prompt.ts";
 import { listDocumentsTool, readDocumentTool, searchTextTool } from "./tools/documents.ts";
 import { askUserTool, type SubmissionState, submitIffTool } from "./tools/interaction.ts";
 import { type OcrProvider, ocrPageTool, ocrStatusTool } from "./tools/ocr.ts";
@@ -69,7 +74,11 @@ export interface RunCaseAgentOptions {
   systemPromptPatch?: PromptPatch;
   /** Tool names withheld for this run (A/B variant `disabledTools`). */
   disabledTools?: string[];
+  /** Deployment-configured number pattern hints (Aktenzeichen/Mandant). */
+  numberHints?: NumberHints;
   itemContext?: string;
+  /** Overrides the opening user message (e.g. rework runs after sign-off). */
+  firstUserMessage?: string;
   /** Prior transcript for follow-up runs (e.g. user answered an earlier ask_user). */
   priorMessages?: AgentMessage[];
   ocr?: OcrProvider;
@@ -118,6 +127,7 @@ export async function runCaseAgent(options: RunCaseAgentOptions): Promise<AgentR
     metadataSet: options.metadataSet,
     eventCodes: options.rules.eventCodes,
     itemContext: options.itemContext,
+    numberHints: options.numberHints,
     patch: options.systemPromptPatch,
   });
 
@@ -179,7 +189,7 @@ export async function runCaseAgent(options: RunCaseAgentOptions): Promise<AgentR
   });
 
   try {
-    await agent.prompt(FIRST_USER_MESSAGE);
+    await agent.prompt(options.firstUserMessage ?? FIRST_USER_MESSAGE);
     await agent.waitForIdle();
   } catch (error) {
     endedReason = `run failed: ${error instanceof Error ? error.message : String(error)}`;

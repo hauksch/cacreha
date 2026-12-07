@@ -35,7 +35,15 @@ interface ToolCallView {
   at: string;
 }
 
-const RUNNABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
+const RUNNABLE = new Set([
+  "new",
+  "preparsed",
+  "awaiting_user",
+  "awaiting_signoff",
+  "ready_for_export",
+  "failed",
+  "cancelled",
+]);
 
 /** Document-targeted tools whose invocation switches the preview pane. */
 const DOC_FOLLOW_TOOLS = new Set([
@@ -244,6 +252,14 @@ export function ItemWorkspace({
           showToast(err.message);
         }
       });
+  };
+
+  /** Sends a multiple-choice option as the answer to the pending question. */
+  const answerWith = (messageId: string, option: string): void => {
+    api
+      .sendMessage(itemId, option, messageId)
+      .then(() => refresh())
+      .catch((err: Error) => showToast(err.message));
   };
 
   const startRun = () =>
@@ -456,7 +472,17 @@ export function ItemWorkspace({
             )}
             {stream.map((entry) => {
               if (entry.kind === "message")
-                return <MessageBubble key={entry.message.id} message={entry.message} />;
+                return (
+                  <MessageBubble
+                    key={entry.message.id}
+                    message={entry.message}
+                    onAnswer={
+                      entry.message.id === pendingQuestion?.id
+                        ? (option) => answerWith(pendingQuestion.id, option)
+                        : undefined
+                    }
+                  />
+                );
               if (entry.kind === "submission")
                 return <SubmissionCard key={entry.submission.id} submission={entry.submission} />;
               if (entry.kind === "event")
@@ -612,7 +638,7 @@ function describeArgs(tool: string, args: Record<string, unknown> | undefined): 
   if (typeof args.doc_id === "string") parts.push(args.doc_id);
   if (typeof args.section === "string") parts.push(args.section);
   if (typeof args.sheet === "string") parts.push(args.sheet);
-  if (typeof args.question === "string") parts.push(`„${String(args.question).slice(0, 70)}…“`);
+  // ask_user: question text lives in the following question bubble — no duplication.
   if (typeof args.page === "number") parts.push(`Seite ${args.page}`);
   const iff = args as { cases?: unknown[] };
   if (Array.isArray(iff.cases)) parts.push(`${iff.cases.length} Fall/Fälle`);
@@ -674,16 +700,30 @@ function describeEvent(envelope: Record<string, unknown>): string {
   return "";
 }
 
-function MessageBubble({ message }: { message: Message }) {
+function MessageBubble({
+  message,
+  onAnswer,
+}: {
+  message: Message;
+  onAnswer?: (option: string) => void;
+}) {
   if (message.kind === "question") {
     const parsed = JSON.parse(message.content) as { question: string; options?: string[] };
     return (
       <div className="msg question">
         <strong>Rückfrage:</strong> {parsed.question}
-        {parsed.options && parsed.options.length > 0 && (
+        {onAnswer && parsed.options && parsed.options.length > 0 ? (
+          <div className="question-options">
+            {parsed.options.map((option) => (
+              <button key={option} type="button" onClick={() => onAnswer(option)}>
+                {option}
+              </button>
+            ))}
+          </div>
+        ) : parsed.options && parsed.options.length > 0 ? (
           <div className="kv">Optionen: {parsed.options.join(" · ")}</div>
-        )}
-        <div className="kv">Bitte im Eingabefeld unten antworten.</div>
+        ) : null}
+        {!onAnswer && <div className="kv">Bitte im Eingabefeld unten antworten.</div>}
       </div>
     );
   }

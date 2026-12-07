@@ -19,7 +19,15 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "abgebrochen",
 };
 
-const STARTABLE = new Set(["new", "preparsed", "awaiting_user", "failed", "cancelled"]);
+const STARTABLE = new Set([
+  "new",
+  "preparsed",
+  "awaiting_user",
+  "awaiting_signoff",
+  "ready_for_export",
+  "failed",
+  "cancelled",
+]);
 
 /** Coarse worklist groups instead of the ten raw statuses. */
 const GROUPS: Array<{ key: string; label: string }> = [

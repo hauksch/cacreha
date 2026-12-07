@@ -272,6 +272,38 @@ export class RunService {
         resolved?.variant.key ?? null,
         now(),
       );
+
+    // Rework run on an item in review (awaiting sign-off or already signed
+    // off): revoke the standing sign-off so the new run can produce a fresh
+    // submission, and hand the recent chat to the agent as context — that's
+    // how typed feedback reaches the model.
+    let itemContext: string | undefined;
+    let firstUserMessage: string | undefined;
+    if (item.status === "awaiting_signoff" || item.status === "ready_for_export") {
+      const signedOff = this.#db.sqlite
+        .prepare(
+          "SELECT id FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        )
+        .get(itemId) as { id: string } | undefined;
+      if (signedOff) {
+        this.#db.sqlite
+          .prepare(
+            "UPDATE iff_submissions SET status = 'accepted', signed_off_at = NULL, signed_off_by = NULL WHERE id = ?",
+          )
+          .run(signedOff.id);
+        this.#broadcaster(itemId, { type: "signoff_revoked", item_id: itemId });
+        this.#items.audit(
+          userId ?? "system",
+          "item.signoff-revoke-for-rework",
+          itemId,
+          signedOff.id,
+        );
+      }
+      itemContext = this.chatContext(itemId);
+      firstUserMessage =
+        "Nimm die Rückfragen und Hinweise aus dem Vorgangs-Kontext auf, überarbeite dein IFF entsprechend und reiche es erneut über submit_iff ein.";
+    }
+
     this.#items.setStatus(itemId, "queued");
     this.#broadcaster(itemId, { type: "run_started", item_id: itemId, run_id: runId });
 
@@ -285,6 +317,8 @@ export class RunService {
       executor,
       demoScript,
       resolved?.variant.disabledTools,
+      itemContext,
+      firstUserMessage,
     ).catch((error: unknown) => {
       this.#db.sqlite
         .prepare(
@@ -316,6 +350,8 @@ export class RunService {
     executor?: RunExecutor,
     demoScript?: DemoScriptEntry,
     disabledTools?: string[],
+    itemContext?: string,
+    firstUserMessage?: string,
   ): Promise<void> {
     const runExecutor = executor ?? this.#executor;
     const autoAnswerMs = this.#options.demoAutoAnswerMs ?? 0;
@@ -387,6 +423,9 @@ export class RunService {
         thinkingLevel: runExecutor.thinkingLevel(),
         systemPromptPatch: promptPatch,
         disabledTools,
+        numberHints: this.#config.getNumberHints(),
+        itemContext,
+        firstUserMessage,
         ocr: this.#options.ocr,
         callbacks: {
           askUser: (question, options) => {
@@ -526,6 +565,39 @@ export class RunService {
       .get(runId) as never;
   }
 
+  /** Recent chat tail as agent context for rework runs (PII bleibt im Vorgang). */
+  chatContext(itemId: string, maxMessages = 12): string {
+    const rows = this.#db.sqlite
+      .prepare(
+        "SELECT role, kind, content, created_at FROM messages WHERE work_item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+      )
+      .all(itemId, maxMessages) as Array<{
+      role: string;
+      kind: string;
+      content: string;
+      created_at: string;
+    }>;
+    if (rows.length === 0) return "";
+    const lines = rows
+      .reverse()
+      .map((m) => {
+        let text = m.content;
+        if (m.kind === "question") {
+          try {
+            const parsed = JSON.parse(text) as { question: string; options?: string[] };
+            text = `${parsed.question}${parsed.options?.length ? ` [Optionen: ${parsed.options.join(" | ")}]` : ""}`;
+          } catch {
+            /* raw */
+          }
+        }
+        const who = m.kind === "answer" || m.role === "user" ? "Benutzer" : "Agent";
+        return `[${who}] ${text}`;
+      })
+      .join("\n");
+    return `Letzte Chat-Nachrichten (älteste zuerst):
+${lines}`;
+  }
+
   toolCallsFor(runId: string): Array<{
     tool: string;
     args_digest: string;
@@ -555,7 +627,7 @@ export function describeToolArgs(tool: string, args: unknown): string {
   if (typeof a.doc_id === "string") parts.push(a.doc_id);
   if (typeof a.section === "string") parts.push(a.section);
   if (typeof a.sheet === "string") parts.push(a.sheet);
-  if (typeof a.question === "string") parts.push(`„${a.question.slice(0, 70)}…“`);
+  // ask_user: question text lives in the question message — keep the summary empty.
   if (typeof a.page === "number") parts.push(`Seite ${a.page}`);
   if (Array.isArray((a as { cases?: unknown[] }).cases))
     parts.push(`${(a as { cases: unknown[] }).cases.length} Fall/Fälle`);

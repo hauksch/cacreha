@@ -408,6 +408,10 @@ function ConfigTab() {
   const [retentionDays, setRetentionDays] = useState<number>(14);
   const [codes, setCodes] = useState<EventCodeRow[]>([]);
   const [status, setStatus] = useState("");
+  const [hints, setHints] = useState<{ casePattern: string; clientPattern: string }>({
+    casePattern: "",
+    clientPattern: "",
+  });
 
   const refresh = useCallback(() => {
     api
@@ -417,8 +421,22 @@ function ConfigTab() {
         setCodes(cfg.eventCodes);
       })
       .catch(() => {});
+    api
+      .getNumberHints()
+      .then(setHints)
+      .catch(() => {});
   }, []);
   useEffect(refresh, [refresh]);
+
+  const saveHints = () => {
+    api
+      .setNumberHints({ casePattern: hints.casePattern, clientPattern: hints.clientPattern })
+      .then((next) => {
+        setHints(next);
+        setStatus("Nummern-Muster gespeichert — gilt für neu gestartete Runs.");
+      })
+      .catch((err: Error) => setStatus(err.message));
+  };
 
   const saveRetention = () => {
     api
@@ -544,6 +562,36 @@ function ConfigTab() {
         </button>
         <button type="button" className="primary" onClick={saveCodes}>
           Alle Codes speichern
+        </button>
+      </div>
+
+      <h4 style={{ marginTop: 20 }}>Nummern-Muster (Agent-Hinweise)</h4>
+      <p className="kv">
+        Reguläre Ausdrücke, die dem Agent als Zuordnungshilfe in den System-Prompt injiziert werden
+        — Hinweise, keine harten Regeln. Aktenzeichen: 10 Ziffern, Jahreszahl-Präfix (aktuelles Jahr
+        „26“, frühere Jahrgänge möglich), Ende „111“. Mandantennummern beginnen mit „111“. Zahlungen
+        ohne erkennbares Aktenzeichen meldet der Agent als mögliche Nachmeldung und fragt nach dem
+        Aktenzeichen.
+      </p>
+      <div className="right wrap">
+        <label className="kv">
+          Aktenzeichen-Muster:
+          <input
+            value={hints.casePattern}
+            onChange={(e) => setHints({ ...hints, casePattern: e.target.value })}
+            style={{ width: 280, fontFamily: "monospace" }}
+          />
+        </label>
+        <label className="kv">
+          Mandanten-Muster:
+          <input
+            value={hints.clientPattern}
+            onChange={(e) => setHints({ ...hints, clientPattern: e.target.value })}
+            style={{ width: 280, fontFamily: "monospace" }}
+          />
+        </label>
+        <button type="button" className="primary" onClick={saveHints}>
+          Speichern
         </button>
       </div>
     </div>

@@ -89,13 +89,46 @@ nach („surgical“), nicht breit: erst \`search_text\`, dann gezielte
 \`read_document\`-Abschnitte. Tabellen über \`list_sheets\`/\`read_table\`
 fenstern. OCR nur wenn nötig (\`ocr_status\` prüft vorher).`;
 
+export interface NumberHints {
+  /** Regex hint for Aktenzeichen (default: 10 digits, year prefix, ends 111). */
+  casePattern: string;
+  /** Regex hint for Mandantennummern (default: starts with 111). */
+  clientPattern: string;
+}
+
 export interface BuildPromptOptions {
   /** Compact metadata block from ingest (manifest + doc summaries + AZ candidates). */
   metadataSet: string;
   eventCodes?: EventCodeTable;
   /** Item-level extra context (e.g. client notes, prior chat summary). */
   itemContext?: string;
+  /** Deployment-configured number pattern hints, injected as a hints section. */
+  numberHints?: NumberHints;
   patch?: PromptPatch;
+}
+
+/** Aktenzeichen-/Mandantennummern-Hinweise aus der Verwaltung. */
+function renderNumberHints(hints: NumberHints): string {
+  const year = new Date().getFullYear() % 100;
+  return `## Aktenzeichen & Mandantennummern (Muster-Hinweise)
+
+- **Aktenzeichen**: üblich 10 Ziffern — beginnt mit den letzten beiden
+  Jahreszahl-Ziffern (aktuelles Jahr: „${year}…"; für Nachmeldungen auch frühere
+  Jahrgänge wie „${year - 1}…") und endet auf „111". Muster: \`${hints.casePattern}\`.
+- **Mandantennummern (clientno)**: beginnen mit „111". Muster: \`${hints.clientPattern}\`.
+- Das sind **Hinweise zur Zuordnung, keine harten Regeln** — weiche das Muster
+  deutlich ab, behandle die Nummer wie einen Fremdschlüssel und rate nicht.
+
+## Nachmeldungen (Zahlungen ohne erkennbares Aktenzeichen)
+
+Nennt ein Dokument eine Zahlung/Gutschrift, ohne ein Aktenzeichen, das dem
+obigen Muster folgt oder im Vorgang zuordenbar ist:
+1. Vermute eine **Nachmeldung** und frage per \`ask_user\` nach, ob es eine
+   Nachmeldung ist.
+2. Fordere dabei das zugehörige **Aktenzeichen** an (oder genügende Angaben,
+   damit der Benutzer es zuordnen kann).
+3. Buche die Zahlung erst, wenn das Aktenzeichen geklärt ist — rate das
+   Aktenzeichen niemals.`;
 }
 
 export function buildSystemPrompt(options: BuildPromptOptions): string {
@@ -120,6 +153,7 @@ export function buildSystemPrompt(options: BuildPromptOptions): string {
     parts.push(`## Ereigniscodes (Tabelle)\n${codeLines}`);
     parts.push(RULES_SUMMARY);
     parts.push(WORKFLOW);
+    if (options.numberHints) parts.push(renderNumberHints(options.numberHints));
     if (options.itemContext) parts.push(`## Vorgangs-Kontext\n${options.itemContext}`);
   }
   if (options.patch?.append) parts.push(options.patch.append);

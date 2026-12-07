@@ -580,7 +580,9 @@ describe("run → sign-off → export lifecycle", () => {
     expect(tools.map((t) => t.tool)).toEqual(["ask_user", "submit_iff"]);
     expect(tools[0]?.tool_call_id).toBeTruthy();
     expect(tools[0]?.created_at).toBeTruthy();
-    expect(tools[0]?.args_summary).toContain("Welche Kostenart");
+    // ask_user-Zusammenfassung ist bewusst leer — die Frageblase folgt im
+    // Stream; keine Fragendopplung.
+    expect(tools[0]?.args_summary ?? "").not.toContain("Welche Kostenart");
     const question = services.items.messagesFor(itemId).find((m) => m.kind === "question")!;
     expect(tools[0]!.created_at! <= question.created_at).toBe(true);
   });
@@ -638,6 +640,79 @@ describe("run → sign-off → export lifecycle", () => {
     expect(overridePrompt.startsWith("EIGENER PROMPT")).toBe(true);
     expect(overridePrompt).not.toContain("Fall-Erstellungs-Agent");
     expect(overridePrompt).toContain("Dokumente dieses Vorgangs");
+  });
+
+  it("reworks items after sign-off: message + run revokes sign-off and replays context", async () => {
+    const itemId = await createEmlItem(clerkCookie);
+    faux.setResponses(scriptedRunScript(itemId));
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${itemId}/runs`,
+      headers: authed(clerkCookie),
+    });
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+    }
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${itemId}/signoff`,
+      headers: authed(clerkCookie),
+    });
+    expect(services.items.getItem(itemId)?.status).toBe("ready_for_export");
+
+    const msg = await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${itemId}/messages`,
+      headers: authed(clerkCookie),
+      payload: { content: "Nachmeldung: der Debitor hat 250 EUR gezahlt, AZ 2612345111" },
+    });
+    expect(msg.statusCode).toBe(200);
+
+    // Re-Run auf awaiting_signoff: Auto-Widerruf + Kontext-Replay.
+    faux.setResponses(scriptedRunScript(itemId));
+    const rerun = await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${itemId}/runs`,
+      headers: authed(clerkCookie),
+    });
+    expect(rerun.statusCode).toBe(202);
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+    }
+    expect(services.items.getItem(itemId)?.status).toBe("awaiting_signoff");
+
+    // Alte Freigabe automatisch widerrufen, zwei akzeptierte Einreichungen.
+    const submissions = services.db.sqlite
+      .prepare("SELECT status FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at")
+      .all(itemId) as Array<{ status: string }>;
+    expect(submissions.filter((s) => s.status === "accepted").length).toBe(2);
+    expect(submissions.some((s) => s.status === "signed_off")).toBe(false);
+
+    // Nummern-Muster: Regex-Validierung + Admin-only.
+    const bad = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/config/number-hints",
+      headers: authed(adminCookie),
+      payload: { casePattern: "([" },
+    });
+    expect(bad.statusCode).toBe(400);
+    const hints = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/config/number-hints",
+      headers: authed(adminCookie),
+      payload: { casePattern: "^\\d{2}\\d{5}111$", clientPattern: "^111\\d{7}$" },
+    });
+    expect(hints.statusCode).toBe(200);
+    expect((hints.json() as { casePattern: string }).casePattern).toBe("^\\d{2}\\d{5}111$");
+    const denied = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/config/number-hints",
+      headers: authed(clerkCookie),
+      payload: { casePattern: "x" },
+    });
+    expect(denied.statusCode).toBe(403);
   });
 
   it("renames items and previews the conversion", async () => {

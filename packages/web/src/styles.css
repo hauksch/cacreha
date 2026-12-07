@@ -257,6 +257,17 @@ table.list td {
   align-self: flex-start;
   background: var(--soft);
 }
+.question-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.question-options button {
+  margin-left: 0;
+  padding: 4px 10px;
+  font-size: 13px;
+}
 .msg.question {
   align-self: flex-start;
   background: var(--question-bg);

@@ -1,3 +1,4 @@
+import type { NumberHints } from "@cch/agent";
 import { defaultEventCodeTable, type EventCodeEntry, EventCodeTable } from "@cch/domain";
 import type { Db } from "./db.ts";
 
@@ -111,6 +112,25 @@ export class ConfigService {
       xsd: patch.xsd !== undefined ? patch.xsd : current.xsd,
       name: patch.name !== undefined ? patch.name : current.name,
     });
+  }
+
+  /** Number pattern hints injected into the agent prompt (Verwaltung-editable). */
+  getNumberHints(): NumberHints {
+    const stored = this.getConfig("number_hints") as Partial<NumberHints> | undefined;
+    return {
+      casePattern: stored?.casePattern ?? "^\\d{2}\\d{5}111$",
+      clientPattern: stored?.clientPattern ?? "^111\\d{7}$",
+    };
+  }
+
+  setNumberHints(patch: Partial<NumberHints>): NumberHints {
+    const current = this.getNumberHints();
+    const next: NumberHints = {
+      casePattern: patch.casePattern ?? current.casePattern,
+      clientPattern: patch.clientPattern ?? current.clientPattern,
+    };
+    this.setConfig("number_hints", next);
+    return next;
   }
 
   getConfig(key: string): unknown {

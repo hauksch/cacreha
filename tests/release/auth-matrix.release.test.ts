@@ -71,6 +71,8 @@ const MATRIX: Array<{ method: string; url: string; access: Access; mutating?: bo
   { method: "PUT", url: "/api/v1/config/export-adapter", access: "admin", mutating: true },
   { method: "POST", url: "/api/v1/config/export-adapter/test", access: "admin", mutating: true },
   { method: "POST", url: "/api/v1/config/prompt-preview", access: "admin", mutating: true },
+  { method: "GET", url: "/api/v1/config/number-hints", access: "admin" },
+  { method: "PATCH", url: "/api/v1/config/number-hints", access: "admin", mutating: true },
   // experiments
   { method: "GET", url: "/api/v1/experiments", access: "clerk" },
   { method: "POST", url: "/api/v1/experiments", access: "admin", mutating: true },
