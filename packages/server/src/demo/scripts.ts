@@ -241,6 +241,7 @@ export function buildDemoScripts(): Record<string, DemoScript> {
             call("ask_user", {
               question:
                 "Per OCR wurde der folgende Text erkannt: Erika Musterfrau, Musterweg 2, 12345 Musterstadt, Belegnummer RE-2026-089, 350,00 EUR, Dienstleistungsvertrag vom 28.02.2026. Bitte bestätigen Sie die erkannten Angaben.",
+              options: ["Angaben korrekt — Fall anlegen", "Angaben stimmen nicht"],
             }),
           ],
           toolUse,
