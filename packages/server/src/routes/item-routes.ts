@@ -1,6 +1,24 @@
+import type { StBundle } from "@cch/ingest";
 import type { FastifyInstance } from "fastify";
+import type { WorkItem } from "../item-service.ts";
 import { buildItemTrace } from "../trace.ts";
 import { canSeeItem, type RouteContext } from "./helpers.ts";
+
+/** Item JSON plus the document projections (manifest + per-doc section names). */
+function itemDetail(item: WorkItem, ingest: { bundle: StBundle; metadataSet: string } | undefined) {
+  return {
+    ...item,
+    metadata_set: ingest?.metadataSet ?? "",
+    manifest: ingest?.bundle.manifest ?? [],
+    documents: (ingest?.bundle.docs ?? []).map((d) => ({
+      docId: d.docId,
+      filename: d.filename,
+      type: d.type,
+      sections: d.sections.map((s) => s.name),
+      notes: d.notes,
+    })),
+  };
+}
 
 /** Intake, work-item CRUD, chat, runs, sign-off, assignment, deletion. */
 export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): void {
@@ -98,18 +116,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const result = await services.items.appendFiles(itemId, sources, request.user!.id);
       if (!result.ok) return reply.code(409).send({ error: result.reason });
       services.ws.broadcast(itemId, { type: "files_appended", item_id: itemId });
-      const ingest = services.items.ingestData(itemId);
-      return {
-        ...services.items.getItem(itemId)!,
-        manifest: ingest?.bundle.manifest ?? [],
-        documents: (ingest?.bundle.docs ?? []).map((d) => ({
-          docId: d.docId,
-          filename: d.filename,
-          type: d.type,
-          sections: d.sections.map((s) => s.name),
-          notes: d.notes,
-        })),
-      };
+      return itemDetail(services.items.getItem(itemId)!, services.items.ingestData(itemId));
     },
   );
 
@@ -127,19 +134,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
     async (request, reply) => {
       const item = services.items.getItem((request.params as { id: string }).id)!;
-      const ingest = services.items.ingestData(item.id);
-      return {
-        ...item,
-        metadata_set: ingest?.metadataSet ?? "",
-        manifest: ingest?.bundle.manifest ?? [],
-        documents: (ingest?.bundle.docs ?? []).map((d) => ({
-          docId: d.docId,
-          filename: d.filename,
-          type: d.type,
-          sections: d.sections.map((s) => s.name),
-          notes: d.notes,
-        })),
-      };
+      return itemDetail(item, services.items.ingestData(item.id));
     },
   );
 
@@ -245,17 +240,8 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
         return reply
           .code(409)
           .send({ error: "nur freigegebene Vorgänge können widerrufen werden" });
-      const submission = services.db.sqlite
-        .prepare(
-          "SELECT id FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC LIMIT 1",
-        )
-        .get(itemId) as { id: string } | undefined;
+      const submission = services.runs.revokeSignedOffSubmission(itemId);
       if (!submission) return reply.code(409).send({ error: "no signed-off submission found" });
-      services.db.sqlite
-        .prepare(
-          "UPDATE iff_submissions SET status = 'accepted', signed_off_at = NULL, signed_off_by = NULL WHERE id = ?",
-        )
-        .run(submission.id);
       services.items.setStatus(itemId, "awaiting_signoff");
       services.items.audit(request.user!.id, "item.revoke-signoff", itemId, submission.id);
       services.ws.broadcast(itemId, {

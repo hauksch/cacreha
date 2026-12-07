@@ -1,5 +1,5 @@
 import type { Db } from "./db.ts";
-import type { ItemService } from "./item-service.ts";
+import { formatQuestionContent, type ItemService } from "./item-service.ts";
 
 /**
  * Plaintext trace of one work item for admin review: item header, file
@@ -63,15 +63,7 @@ export function buildItemTrace(db: Db, items: ItemService, itemId: string): stri
     .all(itemId) as Array<{ role: string; kind: string; content: string; created_at: string }>;
   out.push("", `── VERLAUF / CHAT (${messages.length}) ──`);
   for (const m of messages) {
-    let content = m.content;
-    if (m.kind === "question") {
-      try {
-        const parsed = JSON.parse(content) as { question: string; options?: string[] };
-        content = `${parsed.question}${parsed.options?.length ? ` [Optionen: ${parsed.options.join(" | ")}]` : ""}`;
-      } catch {
-        // keep raw
-      }
-    }
+    const content = m.kind === "question" ? formatQuestionContent(m.content) : m.content;
     const label =
       m.kind === "question"
         ? "RÜCKFRAGE (Agent)"

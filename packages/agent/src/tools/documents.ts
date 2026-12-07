@@ -1,18 +1,11 @@
-import type { StBundle, StDoc } from "@cch/ingest";
+import type { StBundle } from "@cch/ingest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { bool, int, obj, opt, str } from "@earendil-works/pi-schema";
+import { docById, textResult as text } from "./util.ts";
 
 const DEFAULT_MAX_CHARS = 4000;
 const DEFAULT_CONTEXT_CHARS = 120;
 const DEFAULT_MAX_RESULTS = 20;
-
-function docById(bundle: StBundle, docId: string): StDoc | undefined {
-  return bundle.docs.find((d) => d.docId === docId);
-}
-
-function text(result: string) {
-  return { content: [{ type: "text" as const, text: result }], details: { length: result.length } };
-}
 
 export function listDocumentsTool(bundle: StBundle): AgentTool<typeof listDocumentsParams> {
   const listDocumentsParams = obj({});

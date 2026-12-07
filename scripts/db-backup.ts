@@ -50,5 +50,5 @@ for (const stale of snapshots.slice(KEEP)) {
 
 const sizeMb = (statSync(target).size / 1024 / 1024).toFixed(1);
 console.log(
-  `backup written: ${target} (${sizeMb} MB, keeping ${Math.min(KEEP, snapshots.length + 0)} newest)`,
+  `backup written: ${target} (${sizeMb} MB, keeping ${Math.min(KEEP, snapshots.length)} newest)`,
 );

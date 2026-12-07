@@ -23,7 +23,3 @@ export class DemoExecutor implements DemoAwareExecutor {
     };
   }
 }
-
-export function createDemoExecutor(): DemoExecutor {
-  return new DemoExecutor();
-}

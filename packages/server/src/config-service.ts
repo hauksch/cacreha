@@ -28,44 +28,29 @@ export class ConfigService {
   ) {
     this.#db = db;
     this.#aiFallback = aiFallback;
-    if (!this.#db.sqlite.prepare("SELECT value FROM config WHERE key = 'event_codes'").get()) {
+    if (this.getConfig("event_codes") === undefined) {
       this.setEventCodes(defaultEventCodeTable.entries);
     }
   }
 
   setEventCodes(entries: EventCodeEntry[]): void {
-    this.#db.sqlite
-      .prepare(
-        `INSERT INTO config (key, value, updated_at) VALUES ('event_codes', ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run(JSON.stringify(entries), new Date().toISOString());
+    this.setConfig("event_codes", entries);
   }
 
   getEventCodes(): EventCodeTable {
-    const row = this.#db.sqlite
-      .prepare("SELECT value FROM config WHERE key = 'event_codes'")
-      .get() as { value: string } | undefined;
-    const entries = row
-      ? (JSON.parse(row.value) as EventCodeEntry[])
-      : defaultEventCodeTable.entries;
+    const entries =
+      (this.getConfig("event_codes") as EventCodeEntry[] | undefined) ??
+      defaultEventCodeTable.entries;
     return new EventCodeTable(entries);
   }
 
   getRetentionDays(fallback: number): number {
-    const row = this.#db.sqlite
-      .prepare("SELECT value FROM config WHERE key = 'retention_days'")
-      .get() as { value: string } | undefined;
-    return row ? Number(JSON.parse(row.value)) : fallback;
+    const stored = this.getConfig("retention_days");
+    return stored === undefined ? fallback : Number(stored);
   }
 
   setRetentionDays(days: number): void {
-    this.#db.sqlite
-      .prepare(
-        `INSERT INTO config (key, value, updated_at) VALUES ('retention_days', ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run(JSON.stringify(days), new Date().toISOString());
+    this.setConfig("retention_days", days);
   }
 
   getAiSettings(): AiSettings {

@@ -446,17 +446,9 @@ function ConfigTab() {
   };
 
   const saveCodes = () => {
-    fetch("/api/v1/config/event-codes", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-cch-request": "1" },
-      credentials: "same-origin",
-      body: JSON.stringify(codes),
-    })
-      .then((r) =>
-        r.ok
-          ? setStatus("Ereigniscodes gespeichert.")
-          : r.json().then((b) => setStatus((b as { error: string }).error)),
-      )
+    api
+      .saveEventCodes(codes)
+      .then(() => setStatus("Ereigniscodes gespeichert."))
       .catch((err: Error) => setStatus(err.message));
   };
 
@@ -1100,17 +1092,6 @@ function ExperimentsTab() {
   useEffect(refresh, [refresh]);
 
   const selected = drafts.find((d) => d.id === selectedId);
-
-  const updateSelected = (mutate: (draft: ExperimentDraft) => void): void => {
-    setDrafts((prev) =>
-      prev.map((d) => {
-        if (d.id !== selectedId) return d;
-        const copy = structuredClone(d);
-        mutate(copy);
-        return copy;
-      }),
-    );
-  };
 
   const save = () => {
     if (!selected) return;

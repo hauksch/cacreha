@@ -197,15 +197,6 @@ function checkEvents(
         "principal claim without voucher number (usually present)",
       );
     }
-    if (entry.category !== "principal" && ev.interest !== undefined) {
-      add(
-        "warning",
-        "R-INTEREST-UNEXPECTED",
-        caseIndex,
-        `${evPath}.interest`,
-        "interest definition on a non-principal event is unusual",
-      );
-    }
   });
 }
 

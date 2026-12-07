@@ -1,6 +1,6 @@
 import { XMLBuilder } from "fast-xml-parser";
 import { type Address, type Debtor, type Iff, Persontype } from "./iff.ts";
-import { deriveSgDebtorName } from "./name-splitter.ts";
+import { deriveSgDebtorName, MAX_NAME_FIELD_LENGTH } from "./name-splitter.ts";
 import {
   checkIff,
   defaultRuleContext,
@@ -34,7 +34,7 @@ export function deriveSgDebtor(debtors: Debtor[]): Debtor | null {
   if (debtors.length < 2) return null;
   const name = deriveSgDebtorName(
     debtors.map((d) => d.name.name1),
-    40,
+    MAX_NAME_FIELD_LENGTH,
   );
   if (name === null) return null;
   return {

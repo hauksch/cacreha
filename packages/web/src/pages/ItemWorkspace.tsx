@@ -35,7 +35,9 @@ interface ToolCallView {
   at: string;
 }
 
-const RUNNABLE = new Set([
+/** Item statuses from which an agent run can be started (single source for
+    the worklist and the workspace). */
+export const RUNNABLE = new Set([
   "new",
   "preparsed",
   "awaiting_user",
@@ -594,14 +596,6 @@ export function ItemWorkspace({
                   {preview.xml}
                 </pre>
               )}
-            </details>
-          )}
-          {item && (
-            <details style={{ marginTop: 10 }}>
-              <summary>Metadaten (System-Prompt-Zusatz)</summary>
-              <pre className="json" style={{ maxHeight: 240 }}>
-                {item.metadata_set}
-              </pre>
             </details>
           )}
         </div>

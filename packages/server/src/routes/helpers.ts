@@ -22,10 +22,6 @@ export function canSeeItem(item: WorkItem, user: User): boolean {
   );
 }
 
-export function itemJson(item: WorkItem) {
-  return { ...item };
-}
-
 export interface RouteGuards {
   requireUser: (
     minimum?: Exclude<Role, "system">,

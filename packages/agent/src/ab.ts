@@ -32,8 +32,7 @@ export function assignVariant(
 ): ExperimentVariant {
   const total = experiment.variants.reduce((sum, v) => sum + Math.max(0, v.weight), 0);
   if (total <= 0) return experiment.variants[0]!;
-  const digest = createHash("sha256").update(`${experiment.id}:${runSeed}`).digest();
-  const point = (digest.readUInt32BE(0) / 0xffffffff) * total;
+  const point = hashUnit(`${experiment.id}:${runSeed}`) * total;
   let cursor = 0;
   for (const variant of experiment.variants) {
     cursor += Math.max(0, variant.weight);

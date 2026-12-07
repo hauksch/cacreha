@@ -248,6 +248,3 @@ export async function ingestFiles(
     report: { status, docCount: ctx.docCount, warnings: ctx.warnings, errors: ctx.errors },
   };
 }
-
-export const ingestSource = (source: SourceFile, options?: IngestOptions): Promise<StBundle> =>
-  ingestFiles([source], options);

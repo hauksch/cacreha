@@ -13,7 +13,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai";
 import type { ConfigService } from "./config-service.ts";
 import type { Db } from "./db.ts";
-import type { ItemService, WorkItem } from "./item-service.ts";
+import { formatQuestionContent, type ItemService, type WorkItem } from "./item-service.ts";
 
 export type Broadcaster = (itemId: string, envelope: Record<string, unknown>) => void;
 
@@ -157,7 +157,6 @@ export class RunService {
     const [runId, question] = pending;
     this.#pendingQuestions.delete(runId);
     if (question.timer) clearTimeout(question.timer);
-    this.#pendingQuestions.delete(runId);
     this.#items.addMessage(itemId, runId, "user", reply, "answer");
     this.#broadcaster(itemId, {
       type: "user_message",
@@ -202,6 +201,26 @@ export class RunService {
   /** Run ids currently executing (empty when idle — used at shutdown). */
   activeRunIds(): string[] {
     return [...this.#activeRuns];
+  }
+
+  /**
+   * Revokes the item's latest signed-off submission (rework path). Returns the
+   * submission id, or undefined when nothing is signed off. Broadcast, audit
+   * and item-status stay with the caller.
+   */
+  revokeSignedOffSubmission(itemId: string): { id: string } | undefined {
+    const signedOff = this.#db.sqlite
+      .prepare(
+        "SELECT id FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+      )
+      .get(itemId) as { id: string } | undefined;
+    if (!signedOff) return undefined;
+    this.#db.sqlite
+      .prepare(
+        "UPDATE iff_submissions SET status = 'accepted', signed_off_at = NULL, signed_off_by = NULL WHERE id = ?",
+      )
+      .run(signedOff.id);
+    return signedOff;
   }
 
   async startRun(itemId: string, userId: string | null): Promise<string | { error: string }> {
@@ -280,17 +299,8 @@ export class RunService {
     let itemContext: string | undefined;
     let firstUserMessage: string | undefined;
     if (item.status === "awaiting_signoff" || item.status === "ready_for_export") {
-      const signedOff = this.#db.sqlite
-        .prepare(
-          "SELECT id FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-        )
-        .get(itemId) as { id: string } | undefined;
+      const signedOff = this.revokeSignedOffSubmission(itemId);
       if (signedOff) {
-        this.#db.sqlite
-          .prepare(
-            "UPDATE iff_submissions SET status = 'accepted', signed_off_at = NULL, signed_off_by = NULL WHERE id = ?",
-          )
-          .run(signedOff.id);
         this.#broadcaster(itemId, { type: "signoff_revoked", item_id: itemId });
         this.#items.audit(
           userId ?? "system",
@@ -479,12 +489,7 @@ export class RunService {
                 accepted ? "accepted" : "rejected",
                 now(),
               );
-            if (accepted) {
-              this.#db.sqlite
-                .prepare("UPDATE iff_submissions SET status = 'accepted' WHERE id = ?")
-                .run(submissionId);
-              this.#items.setStatus(itemId, "awaiting_signoff");
-            }
+            if (accepted) this.#items.setStatus(itemId, "awaiting_signoff");
             this.#broadcaster(itemId, {
               type: "submission",
               item_id: itemId,
@@ -581,15 +586,7 @@ export class RunService {
     const lines = rows
       .reverse()
       .map((m) => {
-        let text = m.content;
-        if (m.kind === "question") {
-          try {
-            const parsed = JSON.parse(text) as { question: string; options?: string[] };
-            text = `${parsed.question}${parsed.options?.length ? ` [Optionen: ${parsed.options.join(" | ")}]` : ""}`;
-          } catch {
-            /* raw */
-          }
-        }
+        const text = m.kind === "question" ? formatQuestionContent(m.content) : m.content;
         const who = m.kind === "answer" || m.role === "user" ? "Benutzer" : "Agent";
         return `[${who}] ${text}`;
       })

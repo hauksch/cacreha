@@ -134,7 +134,8 @@ export interface DebtorShape {
 
 async function request<T>(method: string, url: string, body?: unknown, raw = false): Promise<T> {
   const headers: Record<string, string> = {};
-  if (["POST", "PUT", "DELETE"].includes(method)) headers["x-cch-request"] = "1";
+  // Must mirror the server's mutating list (app.ts) exactly.
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) headers["x-cch-request"] = "1";
   if (body !== undefined && !raw) headers["content-type"] = "application/json";
   const response = await fetch(url, {
     method,
@@ -276,6 +277,9 @@ export const api = {
       retentionDays: number;
       eventCodes: Array<{ code: string; label: string; category: string; sign: string | null }>;
     }>("GET", "/api/v1/config"),
+  saveEventCodes: (
+    codes: Array<{ code: string; label: string; category: string; sign: string | null }>,
+  ) => request<{ ok: true }>("POST", "/api/v1/config/event-codes", codes),
   getAiConfig: () =>
     request<{
       provider: string;
@@ -421,7 +425,6 @@ export const api = {
     request<{ job_ids: string[] }>("POST", "/api/v1/queue/runs", { item_ids: itemIds }),
 };
 
-/** Subscribe to an item's live channel. Returns a close function. */
 /**
  * Per-item live channel with automatic reconnect (exponential backoff, 30 s
  * cap) and a connection-state callback so the UI can show a stale indicator

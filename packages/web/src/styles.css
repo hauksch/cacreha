@@ -77,6 +77,10 @@
   cursor: pointer;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
 }
+.toast-info {
+  border-color: var(--line);
+  color: var(--text);
+}
 body {
   margin: 0;
   font-family: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -209,9 +213,10 @@ table.list td {
 }
 .badge {
   display: inline-block;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 9px;
+  font-size: 11px;
+  white-space: nowrap;
   background: var(--soft);
   border: 1px solid var(--line);
 }
@@ -367,9 +372,6 @@ pre.json {
   overflow: auto;
   padding: 12px;
 }
-.pane-body.flush {
-  padding: 0;
-}
 
 /* Vorgänge pane -------------------------------------------------------- */
 .list-toolbar {
@@ -466,13 +468,6 @@ tr.selected td {
 }
 .list-body tr.selected td:first-child {
   box-shadow: inset 3px 0 0 var(--accent);
-}
-.badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 9px;
-  font-size: 11px;
-  white-space: nowrap;
 }
 
 /* Bulk selection bar: one compact toolbar row. */
@@ -683,14 +678,6 @@ button.icon {
   flex-wrap: wrap;
 }
 
-.tool-feed {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  background: var(--soft);
-  border-radius: 8px;
-}
 /* Inline tool entries in the chat stream (one row per call). */
 .chat > .tool-entry {
   background: var(--soft);
@@ -726,19 +713,4 @@ button.icon {
 }
 .tool-state {
   margin-left: auto;
-}
-
-.tabbar {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-.tabbar button {
-  margin-left: 0;
-}
-.doc-list li {
-  margin-bottom: 6px;
-}
-.doc-list button {
-  margin-left: 0;
 }

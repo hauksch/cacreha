@@ -362,9 +362,10 @@ export class ReportingService {
       bump(daily.get(date)!, row);
       if (!byModel.has(row.model)) byModel.set(row.model, bucket());
       bump(byModel.get(row.model)!, row);
-      input += usageOf(row).input;
-      output += usageOf(row).output;
-      cost += usageOf(row).cost;
+      const usage = usageOf(row);
+      input += usage.input;
+      output += usage.output;
+      cost += usage.cost;
       if (row.status === "accepted") accepted += 1;
     }
 

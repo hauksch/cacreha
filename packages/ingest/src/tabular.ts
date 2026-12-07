@@ -26,7 +26,8 @@ const DEFAULT_MAX_CELL_CHARS = 120;
 const MAX_WINDOW = 200;
 const MAX_COLUMNS = 100;
 
-function cellText(value: unknown, maxCellChars: number): string {
+/** ExcelJS cell value → flat text (rich text runs, formula results, dates). */
+export function cellValueText(value: unknown, maxCellChars: number): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
@@ -74,7 +75,7 @@ export async function readTabular(data: Buffer, options: TabularOptions): Promis
 
   const columns: string[] = [];
   sheet.getRow(1).eachCell({ includeEmpty: true }, (cell, colNumber) => {
-    if (colNumber <= MAX_COLUMNS) columns[colNumber - 1] = cellText(cell.value, maxCellChars);
+    if (colNumber <= MAX_COLUMNS) columns[colNumber - 1] = cellValueText(cell.value, maxCellChars);
   });
   for (let i = 0; i < columns.length; i++) if (columns[i] === undefined) columns[i] = "";
 
@@ -82,7 +83,7 @@ export async function readTabular(data: Buffer, options: TabularOptions): Promis
   const compacted: string[][] = [];
   for (let r = 2; r <= sheet.rowCount; r++) {
     const row = sheet.getRow(r);
-    const cells = columns.map((_, i) => cellText(row.getCell(i + 1).value, maxCellChars));
+    const cells = columns.map((_, i) => cellValueText(row.getCell(i + 1).value, maxCellChars));
     if (cells.some((c) => c !== "")) compacted.push(cells);
   }
   return {

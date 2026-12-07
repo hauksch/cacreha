@@ -78,6 +78,16 @@ function uuid(): string {
   return randomUUID().replaceAll("-", "");
 }
 
+/** Question messages carry JSON ({question, options}); flatten for display. */
+export function formatQuestionContent(content: string): string {
+  try {
+    const parsed = JSON.parse(content) as { question: string; options?: string[] };
+    return `${parsed.question}${parsed.options?.length ? ` [Optionen: ${parsed.options.join(" | ")}]` : ""}`;
+  } catch {
+    return content;
+  }
+}
+
 /** Intake, ingest, assignment rules, audit. */
 export class ItemService {
   readonly #db: Db;
@@ -103,6 +113,41 @@ export class ItemService {
         "INSERT INTO audit_log (actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)",
       )
       .run(actorId, action, target, detail, now());
+  }
+
+  /**
+   * Shared tail of createItem/appendFiles: stores the extracted document tree,
+   * then merges bundle, metadata set and attachment types into the item row.
+   */
+  async #persistBundle(itemId: string, bundle: StBundle, status: ItemStatus): Promise<void> {
+    for (const doc of bundle.docs) {
+      this.#store.addFile({
+        itemId,
+        filename: doc.filename,
+        mime: mimeFor(doc.type, doc.raw),
+        sha256: doc.sha256,
+        data: doc.raw,
+        kind: "extracted",
+        docId: doc.docId,
+      });
+    }
+    const metadataSet = buildMetadataSet(bundle);
+    const attachmentTypes = [...new Set(bundle.manifest.map((m) => m.type))];
+    this.#db.sqlite
+      .prepare(
+        "UPDATE work_items SET metadata = ?, attachment_types = ?, status = ?, updated_at = ? WHERE id = ?",
+      )
+      .run(
+        JSON.stringify({ bundle, metadataSet, report: bundle.report } satisfies {
+          bundle: StBundle;
+          metadataSet: string;
+          report: StBundle["report"];
+        }),
+        JSON.stringify(attachmentTypes),
+        status,
+        now(),
+        itemId,
+      );
   }
 
   /**
@@ -148,35 +193,7 @@ export class ItemService {
     // original filename and bytes, so separate 'source' rows would duplicate
     // every original on disk.
     const bundle: StBundle = await ingestFiles(input.sources);
-    for (const doc of bundle.docs) {
-      this.#store.addFile({
-        itemId,
-        filename: doc.filename,
-        mime: mimeFor(doc.type, doc.raw),
-        sha256: doc.sha256,
-        data: doc.raw,
-        kind: "extracted",
-        docId: doc.docId,
-      });
-    }
-
-    const metadataSet = buildMetadataSet(bundle);
-    const attachmentTypes = [...new Set(bundle.manifest.map((m) => m.type))];
-    this.#db.sqlite
-      .prepare(
-        "UPDATE work_items SET metadata = ?, attachment_types = ?, status = ?, updated_at = ? WHERE id = ?",
-      )
-      .run(
-        JSON.stringify({ bundle, metadataSet, report: bundle.report } satisfies {
-          bundle: StBundle;
-          metadataSet: string;
-          report: StBundle["report"];
-        }),
-        JSON.stringify(attachmentTypes),
-        bundle.docs.length > 0 ? "preparsed" : "new",
-        now(),
-        itemId,
-      );
+    await this.#persistBundle(itemId, bundle, bundle.docs.length > 0 ? "preparsed" : "new");
 
     this.audit(
       input.createdBy,
@@ -241,34 +258,7 @@ export class ItemService {
       },
     };
 
-    for (const doc of fresh.docs) {
-      this.#store.addFile({
-        itemId,
-        filename: doc.filename,
-        mime: mimeFor(doc.type, doc.raw),
-        sha256: doc.sha256,
-        data: doc.raw,
-        kind: "extracted",
-        docId: doc.docId,
-      });
-    }
-
-    const metadataSet = buildMetadataSet(merged);
-    const attachmentTypes = [...new Set(merged.manifest.map((m) => m.type))];
-    this.#db.sqlite
-      .prepare(
-        "UPDATE work_items SET metadata = ?, attachment_types = ?, status = 'preparsed', updated_at = ? WHERE id = ?",
-      )
-      .run(
-        JSON.stringify({ bundle: merged, metadataSet, report: merged.report } satisfies {
-          bundle: StBundle;
-          metadataSet: string;
-          report: StBundle["report"];
-        }),
-        JSON.stringify(attachmentTypes),
-        now(),
-        itemId,
-      );
+    await this.#persistBundle(itemId, merged, "preparsed");
 
     this.audit(actorId, "item.files-append", itemId, `${fresh.docs.length} docs`);
     return { ok: true, added: fresh.docs.length };
@@ -367,6 +357,12 @@ export class ItemService {
     this.#db.sqlite.prepare("DELETE FROM files WHERE work_item_id = ?").run(itemId);
     this.#db.sqlite.prepare("DELETE FROM messages WHERE work_item_id = ?").run(itemId);
     this.#db.sqlite.prepare("DELETE FROM iff_submissions WHERE work_item_id = ?").run(itemId);
+    // tool_calls reference agent_runs — with foreign_keys = ON they must go first.
+    this.#db.sqlite
+      .prepare(
+        "DELETE FROM tool_calls WHERE run_id IN (SELECT id FROM agent_runs WHERE work_item_id = ?)",
+      )
+      .run(itemId);
     this.#db.sqlite.prepare("DELETE FROM agent_runs WHERE work_item_id = ?").run(itemId);
     this.#db.sqlite.prepare("DELETE FROM work_items WHERE id = ?").run(itemId);
     this.audit(actorId, "item.delete", itemId, item.title);

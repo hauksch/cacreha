@@ -1,19 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type ExperimentDefinition } from "../api.ts";
-
-interface ExperimentDefWithMeta extends ExperimentDefinition {}
+import { downloadBlob } from "../download.ts";
 
 function downloadCsv(filename: string, rows: string[][]): void {
   const csv = rows
     .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(";"))
     .join("\n");
-  const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(filename, new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
 }
 
 export function ReportingPage() {
@@ -21,7 +14,7 @@ export function ReportingPage() {
     ReturnType<typeof api.reportingOverview>
   > | null>(null);
   const [days, setDays] = useState(14);
-  const [experiments, setExperiments] = useState<ExperimentDefWithMeta[]>([]);
+  const [experiments, setExperiments] = useState<ExperimentDefinition[]>([]);
   const [selectedExperiment, setSelectedExperiment] = useState<string>("");
   const [report, setReport] = useState<Awaited<ReturnType<typeof api.experimentReport>> | null>(
     null,
@@ -54,9 +47,8 @@ export function ReportingPage() {
     api
       .experiments()
       .then((defs) => {
-        const list = defs as ExperimentDefWithMeta[];
-        setExperiments(list);
-        if (list.length > 0 && !selectedExperiment) setSelectedExperiment(list[0]!.id);
+        setExperiments(defs);
+        if (defs.length > 0 && !selectedExperiment) setSelectedExperiment(defs[0]!.id);
       })
       .catch(() => {});
   }, []);

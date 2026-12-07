@@ -1,15 +1,8 @@
-import { readTabular, type StBundle, type StDoc } from "@cch/ingest";
+import { readTabular, type StBundle } from "@cch/ingest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import Papa from "papaparse";
-
-function docById(bundle: StBundle, docId: string): StDoc | undefined {
-  return bundle.docs.find((d) => d.docId === docId);
-}
-
-function text(result: string) {
-  return { content: [{ type: "text" as const, text: result }], details: { length: result.length } };
-}
+import { docById, textResult as text } from "./util.ts";
 
 export function listSheetsTool(bundle: StBundle): AgentTool<typeof listSheetsParams> {
   const listSheetsParams = obj({

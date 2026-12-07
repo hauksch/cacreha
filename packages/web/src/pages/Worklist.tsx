@@ -4,7 +4,8 @@ import { api, type User, type WorkItem } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { ConfirmDialog, PromptDialog } from "../components/Dialog.tsx";
 import { showToast } from "../components/Toast.tsx";
-import { ItemWorkspace } from "./ItemWorkspace.tsx";
+import { downloadBlob } from "../download.ts";
+import { ItemWorkspace, RUNNABLE } from "./ItemWorkspace.tsx";
 
 const STATUS_LABELS: Record<string, string> = {
   new: "neu",
@@ -18,16 +19,6 @@ const STATUS_LABELS: Record<string, string> = {
   failed: "fehlgeschlagen",
   cancelled: "abgebrochen",
 };
-
-const STARTABLE = new Set([
-  "new",
-  "preparsed",
-  "awaiting_user",
-  "awaiting_signoff",
-  "ready_for_export",
-  "failed",
-  "cancelled",
-]);
 
 /** Coarse worklist groups instead of the ten raw statuses. */
 const GROUPS: Array<{ key: string; label: string }> = [
@@ -178,7 +169,7 @@ export function WorklistPage() {
   };
 
   const startable = (item: WorkItem) =>
-    STARTABLE.has(item.status) && (isLeader || item.assigned_user_id === user?.id);
+    RUNNABLE.has(item.status) && (isLeader || item.assigned_user_id === user?.id);
 
   const startRun = (id: string) =>
     api.startRun(id).catch((err: Error) => {
@@ -189,13 +180,12 @@ export function WorklistPage() {
     withBusy(() => Promise.all(selectedItems.filter(startable).map((i) => startRun(i.id))));
 
   const mineStartable = items.filter(
-    (i) => i.assigned_user_id === user?.id && STARTABLE.has(i.status),
-  ).length;
+    (i) => i.assigned_user_id === user?.id && RUNNABLE.has(i.status),
+  );
 
   const startAllMine = () => {
-    const mine = items.filter((i) => i.assigned_user_id === user?.id && STARTABLE.has(i.status));
-    if (mine.length === 0) return;
-    withBusy(() => Promise.all(mine.map((i) => startRun(i.id))));
+    if (mineStartable.length === 0) return;
+    withBusy(() => Promise.all(mineStartable.map((i) => startRun(i.id))));
   };
 
   const upload = (files: FileList | null) => {
@@ -276,10 +266,10 @@ export function WorklistPage() {
           <button
             type="button"
             onClick={startAllMine}
-            disabled={busy || mineStartable === 0}
+            disabled={busy || mineStartable.length === 0}
             title="Agent für alle eigenen startbaren Vorgänge starten"
           >
-            Meine starten ({mineStartable})
+            Meine starten ({mineStartable.length})
           </button>
           <button
             type="button"
@@ -287,7 +277,9 @@ export function WorklistPage() {
               api
                 .exportZip(true)
                 .then((res) => res.blob())
-                .then(saveZip)
+                .then((blob) =>
+                  downloadBlob(`cch-export-${new Date().toISOString().slice(0, 10)}.zip`, blob),
+                )
             }
           >
             Export ZIP
@@ -458,13 +450,4 @@ export function WorklistPage() {
 function userName(users: User[], userId: string | null): string | null {
   if (!userId) return null;
   return users.find((u) => u.id === userId)?.name ?? userId;
-}
-
-function saveZip(blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `cch-export-${new Date().toISOString().slice(0, 10)}.zip`;
-  a.click();
-  URL.revokeObjectURL(url);
 }

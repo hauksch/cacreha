@@ -238,5 +238,5 @@ export class AuthService {
 
 export function roleAtLeast(role: Role, minimum: "clerk" | "teamleader" | "admin"): boolean {
   const order: Role[] = ["system", "clerk", "teamleader", "admin"];
-  return order.indexOf(role) >= order.indexOf(minimum === "admin" ? "admin" : minimum);
+  return order.indexOf(role) >= order.indexOf(minimum);
 }
