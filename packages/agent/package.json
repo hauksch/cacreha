@@ -2,6 +2,7 @@
   "name": "@cch/agent",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

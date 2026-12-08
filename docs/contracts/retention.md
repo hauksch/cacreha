@@ -43,7 +43,7 @@ business/legal retention periods there.
 | Plaintext trace (`/items/:id/trace`)                   | generated on demand, never persisted  | yes (admin-only, audited)                                       |
 | DB backups (`npm run db:backup`)                       | snapshot files in the backup dir      | yes (full snapshot, see below)                                  |
 | HTTP logs (pino)                                       | stdout/journald                       | no — ids and codes only, cookies/authorization headers redacted |
-| Eval reports (`data/eval/`, gitignored)                | local files                           | no — synthetic fixtures only                                    |
+| Eval reports (`data/eval/`, tracked)                   | local files                           | no — synthetic fixtures only                                    |
 | Demo instance (`data/demo/`)                           | separate data dir                     | synthetic; wiped on every boot                                  |
 | Browser (SPA)                                          | `localStorage` theme key only         | no                                                              |
 | Login rate limiter                                     | in-memory (5 min window)              | IP addresses only, not persisted                                |

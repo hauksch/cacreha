@@ -55,7 +55,7 @@ full deletion concept (data map, backup position, Art.-17 flow):
 
 ## Testing
 
-`npm run test` runs 166 tests across the packages, fully offline:
+`npm run test` runs the offline suites (200+ tests) across the packages:
 
 - golden-file and table-driven tests for schema, rule machine, name splitter, serializers
 - fixture corpus (generated eml/pdf incl. embedded ZUGFeRD XML, xlsx, csv, xml, json)
@@ -93,3 +93,15 @@ next boot.
 - Audio intake (voicemail transcription) is out of scope.
 - SSO/LDAP login is not implemented (local users + system API keys only); PostgreSQL
   behind the same repository boundaries is a planned swap once multi-node is needed.
+
+## License
+
+[MIT](./LICENSE) — same as the other repos under [hauksch](https://github.com/hauksch).
+
+Third-party notes: the web bundle ships the Inter variable font
+([SIL Open Font License 1.1](https://openfontlicense.org/), via
+`@fontsource-variable/inter`); OCR language data comes from the
+`@tesseract.js-data/*` packages (MIT). The dependency tree is permissive only
+(MIT/Apache-2.0/BSD/ISC/OFL — see [docs/dependencies.md](./docs/dependencies.md));
+dual-licensed packages are used under their MIT option, and nothing copyleft
+touches the source or the built bundle.

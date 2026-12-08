@@ -1,6 +1,11 @@
 {
   "name": "casecreationharness",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hauksch/cacreha.git"
+  },
   "version": "0.2.0",
   "type": "module",
   "engines": {

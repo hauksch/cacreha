@@ -2,6 +2,7 @@
   "name": "@cch/server",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
