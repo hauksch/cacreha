@@ -132,7 +132,11 @@ CCH_BACKUP_DIR=/srv/backups CCH_BACKUP_KEEP=30 npm run db:backup
 ```
 
 The snapshot uses SQLite `VACUUM INTO` (consistent while the server keeps running,
-including WAL content) and prunes old snapshots (default: keep 14). Schedule it via cron
+including WAL content) and prunes old snapshots (default: keep 14). Snapshots contain
+the full database including PII the live system may already have purged — deletion in
+backups is deferred by the bounded rotation window; for definitive erasure, delete the
+affected snapshots or run restore → purge → re-backup (see
+[contracts/retention.md](./contracts/retention.md)). Schedule it via cron
 or systemd timer. The file store (`<dataDir>/files*`) and the database live in the same
 data directory — include the whole directory in your regular file backups.
 
@@ -144,10 +148,14 @@ by design; snapshots bring them back for the retention window they cover.
 
 Hourly sweeper: purges source files, chat transcripts and IFF snapshots of items that
 finished more than `CCH_RETENTION_DAYS` ago (runtime-changeable in Verwaltung), plus
-expired login sessions. Anonymized operational records (runs, tool-call digests, usage,
-audit) are retained. See [contracts/retention.md](./contracts/retention.md). Logs carry
-no person data (request logging redacts cookies/auth headers; chat content never enters
-log lines).
+expired login sessions and stale finished queue jobs. Data derived from documents —
+rule findings, tool-call summaries, audit free-text details, item titles — is redacted
+in the same pass (personal data by proxy). Anonymized operational records (runs,
+tool-call digests, usage, audit facts) are retained as tombstones. Manual deletion of
+a single item is the individual-erasure path and cleans the OCR cache immediately.
+The full deletion concept — data map, backup position, Art.-17 flow — lives in
+[contracts/retention.md](./contracts/retention.md). Logs carry no person data
+(request logging redacts cookies/auth headers; chat content never enters log lines).
 
 ## Security notes
 

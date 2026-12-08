@@ -43,10 +43,15 @@ run endpoint fails clearly; everything else works.
 
 Source files, extracted text, chat transcripts, and IFF snapshots contain PII and are
 purged `CCH_RETENTION_DAYS` (default 14) after an item reaches a terminal state
-(`exported`/`failed`/`cancelled`). Retained forever, PII-free: run records (model,
-variant, usage/cost, turns), tool-call digests (name, duration, arg hash — never raw
-arguments), rule-violation counts, audit actions. The house rule applies: no person data
-in logs, metadata, or aggregates — the purge is tested.
+(`exported`/`failed`/`cancelled`). Personal data **by proxy** is redacted in the same
+pass: rule-finding messages, tool-call summaries (search queries can quote names),
+audit free-text details and item titles. Manual deletion of an item is the individual
+erasure path and cleans the OCR cache immediately. Retained forever, PII-free: run
+records (model, variant, usage/cost, turns), tool-call digests (name, duration, arg
+hash — never raw arguments), rule-violation counts, audit actions. The house rule
+applies: no person data in logs, metadata, or aggregates — the purge is tested. The
+full deletion concept (data map, backup position, Art.-17 flow):
+[docs/contracts/retention.md](./docs/contracts/retention.md).
 
 ## Testing
 

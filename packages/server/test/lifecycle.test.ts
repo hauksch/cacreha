@@ -906,6 +906,36 @@ describe("retention purge", () => {
       .prepare("UPDATE work_items SET completed_at = ? WHERE id = ?")
       .run(new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString(), itemId);
 
+    // Proxy-PII, das in Grabstein-Zeilen landen würde: Freitext-Titel (Rename),
+    // Audit-Detail (Rename kopiert den Titel), Werkzeugzusammenfassung
+    // (Suchanfrage kann Namen zitieren) und Regelbefunde (Beträge/Daten).
+    services.items.renameItem(itemId, "Nachmeldung Müller, AZ 202618774", "tester");
+    const runId = "run_purgeprobe";
+    services.db.sqlite
+      .prepare(
+        "INSERT INTO agent_runs (id, work_item_id, model, thinking_level, status, started_at) VALUES (?, ?, 'probe', 'low', 'accepted', ?)",
+      )
+      .run(runId, itemId, now.toISOString());
+    services.db.sqlite
+      .prepare(
+        "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, args_summary, created_at) VALUES (?, 0, 'search_text', 'd', 2, 5, 0, ?, ?)",
+      )
+      .run(runId, "„Mustermann, Klaus“", now.toISOString());
+    services.db.sqlite
+      .prepare(
+        "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES ('sub_purgeprobe', ?, ?, ?, ?, 1, 'accepted', ?)",
+      )
+      .run(
+        itemId,
+        runId,
+        JSON.stringify({ cases: [{ debtors: [{ name: { name1: "Mustermann" } }] }] }),
+        JSON.stringify({
+          violations: [{ rule_id: "R-X", message: "Mustermann 1200 EUR" }],
+          warnings: [],
+        }),
+        now.toISOString(),
+      );
+
     const fileRow = services.db.sqlite
       .prepare("SELECT sha256 FROM files WHERE work_item_id = ? LIMIT 1")
       .get(itemId) as { sha256: string };
@@ -939,27 +969,74 @@ describe("retention purge", () => {
         .prepare("SELECT COUNT(*) AS n FROM messages WHERE work_item_id = ?")
         .get(itemId)?.n,
     ).toBe(0);
+    const submissions = services.db.sqlite
+      .prepare("SELECT iff_json, rule_json FROM iff_submissions WHERE work_item_id = ?")
+      .all(itemId) as Array<{ iff_json: string; rule_json: string }>;
+    expect(submissions.length).toBe(1);
+    expect(submissions[0]).toEqual({ iff_json: "{}", rule_json: "{}" });
+    // Freitext-Zusammenfassungen sind redigiert; die Zählsäulen bleiben.
+    const toolRow = services.db.sqlite
+      .prepare("SELECT tool, args_summary, args_digest FROM tool_calls WHERE run_id = ?")
+      .get(runId) as { tool: string; args_summary: string | null; args_digest: string };
+    expect(toolRow.tool).toBe("search_text");
+    expect(toolRow.args_summary).toBeNull();
+    expect(toolRow.args_digest).toBe("d");
+    // Grabstein: Titel redigiert, Metadaten weg, Lauf-Statistik bleibt.
+    const tombstone = services.db.sqlite
+      .prepare("SELECT title, purged_at, metadata FROM work_items WHERE id = ?")
+      .get(itemId) as { title: string; purged_at: string | null; metadata: string };
+    expect(tombstone.title).toBe("(bereinigt)");
+    expect(tombstone.purged_at).not.toBeNull();
+    expect(tombstone.metadata).toBe("{}");
+    // Audit-Fakten bleiben (Aktion/Akteur/Zeit), Freitext-Details nicht —
+    // außer dem Purge-Eintrag selbst (retention=…, PII-frei).
+    const auditRows = services.db.sqlite
+      .prepare("SELECT action, detail FROM audit_log WHERE target = ?")
+      .all(itemId) as Array<{ action: string; detail: string }>;
     expect(
-      (
-        services.db.sqlite
-          .prepare("SELECT iff_json FROM iff_submissions WHERE work_item_id = ?")
-          .all(itemId) as Array<{ iff_json: string }>
-      ).every((s) => s.iff_json === "{}"),
-    ).toBe(true);
+      auditRows.some((a) => a.detail.includes("Müller") || a.detail.includes("202618774")),
+    ).toBe(false);
+    expect(auditRows.some((a) => a.action === "item.purge")).toBe(true);
     expect(
       services.db.sqlite
         .prepare("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = ?")
         .get(fileRow.sha256)?.n,
     ).toBe(0);
     expect(
-      services.db.sqlite.prepare("SELECT purged_at FROM work_items WHERE id = ?").get(itemId)
-        ?.purged_at,
-    ).not.toBeNull();
-    expect(
       services.db.sqlite
         .prepare("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = 'live-sha'")
         .get()?.n,
     ).toBe(1);
+  });
+
+  it("manual deletion purges OCR cache entries of the deleted files", async () => {
+    const itemId = await createEmlItem(clerkCookie);
+    const now = new Date();
+    const fileRow = services.db.sqlite
+      .prepare("SELECT sha256 FROM files WHERE work_item_id = ? LIMIT 1")
+      .get(itemId) as { sha256: string };
+    services.db.sqlite
+      .prepare(
+        "INSERT INTO ocr_results (sha256, page, langs, text, confidence, created_at) VALUES (?, 1, 'deu+eng', 'erkannter Text mit PII', 90, ?)",
+      )
+      .run(fileRow.sha256, now.toISOString());
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/items/${itemId}/assign`,
+      headers: authed(leaderCookie),
+      payload: { user_id: null },
+    });
+    const ok = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/items/${itemId}?confirm=true`,
+      headers: authed(leaderCookie),
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(
+      services.db.sqlite
+        .prepare("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = ?")
+        .get(fileRow.sha256)?.n,
+    ).toBe(0);
   });
 });
 

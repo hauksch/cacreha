@@ -334,7 +334,7 @@ export class RunService {
         .prepare(
           "UPDATE agent_runs SET status = 'failed', finished_at = ?, ended_reason = ? WHERE id = ?",
         )
-        .run(now(), String(error), runId);
+        .run(now(), String(error).slice(0, 300), runId);
       this.#items.setStatus(itemId, "failed");
       const waiter = this.#completionWaiters.get(runId);
       if (waiter) {
@@ -515,6 +515,8 @@ export class RunService {
     }
 
     // Persist the run outcome, tool-call records and assistant narration.
+    // ended_reason stays in a kept-forever column — bound it so provider
+    // errors cannot smuggle document content into a permanent record.
     this.#db.sqlite
       .prepare(
         "UPDATE agent_runs SET status = ?, finished_at = ?, usage_json = ?, turns = ?, ended_reason = ? WHERE id = ?",
@@ -524,7 +526,7 @@ export class RunService {
         now(),
         JSON.stringify(result.usage),
         result.turns,
-        result.endedReason ?? null,
+        result.endedReason?.slice(0, 300) ?? null,
         runId,
       );
     if (

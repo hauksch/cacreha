@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { buildMetadataSet, ingestFiles, type SourceFile, type StBundle } from "@cch/ingest";
 import type { Db } from "./db.ts";
+import { purgeOrphanOcrCache } from "./retention-service.ts";
 import type { FileStore } from "./storage.ts";
 
 export type ItemStatus =
@@ -365,7 +366,12 @@ export class ItemService {
       .run(itemId);
     this.#db.sqlite.prepare("DELETE FROM agent_runs WHERE work_item_id = ?").run(itemId);
     this.#db.sqlite.prepare("DELETE FROM work_items WHERE id = ?").run(itemId);
-    this.audit(actorId, "item.delete", itemId, item.title);
+    // Erasure must also reach the OCR cache (content-hash keyed, item-
+    // independent) — recognized page text of now-deleted files dies here.
+    purgeOrphanOcrCache(this.#db);
+    // The audit fact (who deleted which item when) stays; the title must not
+    // be copied into a record that is kept forever.
+    this.audit(actorId, "item.delete", itemId, "");
     return { ok: true };
   }
 
