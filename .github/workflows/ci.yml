@@ -25,7 +25,11 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
+      # Supply-chain gate: install WITHOUT running lifecycle scripts, so a
+      # poisoned package can never execute in the runner. The tree is verified
+      # script-free (scripts/audit-tree.ts in the audit workflow); native and
+      # wasm packages ship prebuilt via optionalDependencies.
+      - run: npm ci --ignore-scripts
       # Format + lint (a11y rules enforced; see biome.json history).
       - run: npx biome check .
       - run: npm run typecheck

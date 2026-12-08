@@ -28,9 +28,11 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
-      # Production tree must be free of high/critical advisories.
-      - run: npm audit --omit=dev --audit-level=high
+      # Install WITHOUT lifecycle scripts — audit-tree must inspect the tree
+      # before any install script could ever run (preventive, not detective).
+      - run: npm ci --ignore-scripts
       # Supply-chain gate: the dependency tree must stay free of install
       # lifecycle scripts (see docs/dependencies.md).
       - run: npx tsx scripts/audit-tree.ts
+      # Production tree must be free of high/critical advisories.
+      - run: npm audit --omit=dev --audit-level=high

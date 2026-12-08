@@ -1,7 +1,33 @@
 # Dependency & Supply-Chain Review
 
 State as of the 2026-12 hardening pass; re-reviewed after the append/empty-item
-feature (see „Review 2026-12 #2“ below). Revisit quarterly or on every new dependency.
+feature (see „Review 2026-12 #2“ below) and again once the repository went
+public (see „Public-repo threat model“). Revisit quarterly or on every new dependency.
+
+## Public-repo threat model (2026-12 #4)
+
+The repo at github.com/hauksch/cacreha is public; the supply-chain surface now
+includes what a stranger can get the CI runner to execute:
+
+- **Install-script prevention, not detection**: both workflows run
+  `npm ci --ignore-scripts` — a dependency's `preinstall`/`install`/`postinstall`
+  can never execute in a runner, even in a PR that smuggles one into the
+  lockfile. `scripts/audit-tree.ts` keeps the tree verified script-free so this
+  costs nothing (native/wasm packages ship prebuilt via optionalDependencies;
+  verified: full build + suite pass with `--ignore-scripts`).
+- **Least-privilege workflows**: both workflows declare `permissions: contents:
+  read`, pin actions by commit SHA, reference no secrets, and never use
+  `pull_request_target`. There is nothing in CI worth stealing.
+- **First-time contributors**: GitHub's default requires manual approval before
+  workflows from outside collaborators run — a stranger's PR cannot execute CI
+  unattended.
+- **Registry-only provenance**: every `resolved` URL in the lockfile points at
+  `registry.npmjs.org` (508/508, re-verified after the override regeneration);
+  no git or foreign-tarball dependencies exist. Integrity hashes cover the whole
+  tree; `npm ci` refuses mismatches.
+- **Remaining (GitHub settings, owner decision)**: branch protection on `main`
+  (require the `ci` check, block force-push) and secret scanning + push
+  protection. Not settable from the workflows.
 
 ## Policies
 
@@ -19,6 +45,8 @@ feature (see „Review 2026-12 #2“ below). Revisit quarterly or on every new d
 - **Updates**: run `npm outdated`, apply minor/patch updates deliberately, re-run
   `npm run verify`. Major bumps require reading the changelog; `overrides` in the root
   `package.json` are allowed for transitive pinning with a comment in this file.
+  Regenerating the lockfile requires npm ≥ 10 (`npx npm@10 install` after removing
+  `package-lock.json` — npm ≤ 9 silently ignores `overrides` in workspaces).
 - **Accepting a finding**: any `npm audit` finding that is not fixed must be listed
   below with its reachability rationale. Re-check on every audit change.
 
