@@ -25,7 +25,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/deu": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
-    "archiver": "^7.0.1",
+    "archiver": "^8.0.0",
     "exceljs": "^4.4.0",
     "fastify": "^5.2.0",
     "libxml2-wasm": "^0.7.2",
