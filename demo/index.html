@@ -74,6 +74,39 @@
   .points b { color: var(--text); font-weight: 600; }
   .points span::before { content: "› "; color: var(--accent); font-weight: 700; }
 
+  /* Bild-Folien: drei Zonen mit stabilen Höhen — Kopfzeile, Bild, Punkte.
+     Nichts verschiebt sich beim Blättern, egal wie lang Titel/Punkte umbrechen. */
+  .slide.block {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    justify-items: center;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 12vh;
+  }
+  .slide.block .head { text-align: center; }
+  .slide.block h2 {
+    margin-bottom: 0;
+    min-height: 2.3em; /* Platz für zwei Zeilen — Einzeiler sitzen zentriert in derselben Zone */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .slide.block .shot {
+    height: auto;
+    width: auto;
+    max-height: 100%;
+    max-width: 100%;
+    margin: 0;
+    justify-self: center;
+    align-self: center;
+  }
+  .slide.block .points {
+    width: 100%;
+    height: 112px; /* feste Höhe (schlägt der längste Caption-Satz ein) — das Bild bekommt immer denselben Platz */
+    align-content: center;
+  }
+
   /* Titelfolie */
   .title-slide { text-align: center; }
   .title-slide .sub { margin-top: 18px; }
@@ -164,9 +197,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 1</div>
-  <h2>Anmelden — Demo-Zugänge für jede Rolle</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 1</div>
+    <h2>Anmelden — Demo-Zugänge für jede Rolle</h2>
+  </div>
   <img class="shot" src="./img/01-anmeldung.webp" alt="Anmeldeseite mit Demo-Zugängen admin, lea, anna, ben" loading="lazy" />
   <div class="points">
     <span><b>admin</b> — Verwaltung, Benutzer, Konfiguration</span>
@@ -175,9 +210,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 2</div>
-  <h2>Vorgangsliste — der Arbeitsbestand</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 2</div>
+    <h2>Vorgangsliste — der Arbeitsbestand</h2>
+  </div>
   <img class="shot" src="./img/02-vorgaenge.webp" alt="Vorgangsliste mit zehn Vorgängen und Status-Badges" loading="lazy" />
   <div class="points">
     <span><b>Gruppenfilter</b> statt zehn Rohzuständen (In Bearbeitung, Prüfung nötig, Exportbereit …)</span>
@@ -186,9 +223,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 3</div>
-  <h2>Arbeitsplatz — Chat links, Quelldokument rechts</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 3</div>
+    <h2>Arbeitsplatz — Chat links, Quelldokument rechts</h2>
+  </div>
   <img class="shot" src="./img/03-arbeitsplatz.webp" alt="Arbeitsplatz mit Chat links und Mail-Vorschau samt PDF-Anhang rechts" loading="lazy" />
   <div class="points">
     <span>Die extrahierte Mail mit <b>Anhang rechnung.pdf</b> wird inline gerendert</span>
@@ -197,9 +236,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 4</div>
-  <h2>Agent starten — jeder Werkzeugaufruf ist sichtbar</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 4</div>
+    <h2>Agent starten — jeder Werkzeugaufruf ist sichtbar</h2>
+  </div>
   <img class="shot" src="./img/04-agent-lauf.webp" alt="Laufender Agent: Werkzeugzeilen Textsuche und Dokument lesen im Chat" loading="lazy" />
   <div class="points">
     <span>Werkzeugzeilen erscheinen <b>chronologisch im Chat</b> (live per WebSocket)</span>
@@ -208,9 +249,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 5</div>
-  <h2>Ergebnis: das IFF als reviewbare Karte</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 5</div>
+    <h2>Ergebnis: das IFF als reviewbare Karte</h2>
+  </div>
   <img class="shot" src="./img/05-ergebnis.webp" alt="Angenommene IFF-Karte mit Fallübersicht neben der PDF-Rechnung" loading="lazy" />
   <div class="points">
     <span>„IFF eingereicht — angenommen“ mit <b>Fallübersicht</b>: Debitor, Ereignisse, Beträge</span>
@@ -219,9 +262,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 6</div>
-  <h2>Export-Vorschau — die Konvertierung vor der Freigabe</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 6</div>
+    <h2>Export-Vorschau — die Konvertierung vor der Freigabe</h2>
+  </div>
   <img class="shot" src="./img/06-export-vorschau.webp" alt="Export-Vorschau mit generiertem caseExport-XML" loading="lazy" />
   <div class="points">
     <span>Die aktive Konvertierung erzeugt das <b>caseExport-XML</b>, das der Batch-Export liefern würde</span>
@@ -230,9 +275,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 7</div>
-  <h2>Der Agent fragt zurück — mit Antwort-Optionen</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 7</div>
+    <h2>Der Agent fragt zurück — mit Antwort-Optionen</h2>
+  </div>
   <img class="shot" src="./img/07-rueckfrage-optionen.webp" alt="Rückfrage nach OCR mit zwei Antwort-Optionen als Buttons" loading="lazy" />
   <div class="points">
     <span><b>OCR (3,0 s)</b> hat den Scan erkannt; der Agent bestätigt die erkannten Angaben, statt zu raten</span>
@@ -241,9 +288,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 8</div>
-  <h2>Nach der Bestätigung: der Fall aus dem Scan</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 8</div>
+    <h2>Nach der Bestätigung: der Fall aus dem Scan</h2>
+  </div>
   <img class="shot" src="./img/08-ocr-ergebnis.webp" alt="Angenommenes IFF für Erika Musterfrau neben dem gescannten Anschreiben" loading="lazy" />
   <div class="points">
     <span>Aus dem Bild-Anhang wird ein vollständiger Fall: <b>Debitor, Belegnr., Betrag, Datum</b></span>
@@ -252,9 +301,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 9</div>
-  <h2>Regelprüfung greift: Zahlung übersteigt die Forderung</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 9</div>
+    <h2>Regelprüfung greift: Zahlung übersteigt die Forderung</h2>
+  </div>
   <img class="shot" src="./img/09-regelverstoess.webp" alt="Abgelehnte IFF-Karte mit Regelverstoß R-BALANCE-EXCEEDED" loading="lazy" />
   <div class="points">
     <span>Der erste Entwurf bucht 1.500 € Zahlung auf 1.000 € Forderung — <b>R-BALANCE-EXCEEDED</b></span>
@@ -263,9 +314,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 10</div>
-  <h2>Korrigiert und wieder eingereicht</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 10</div>
+    <h2>Korrigiert und wieder eingereicht</h2>
+  </div>
   <img class="shot" src="./img/10-korrektur.webp" alt="Angenommenes IFF mit korrigierter Zahlung und Zusammenfassung" loading="lazy" />
   <div class="points">
     <span>Saldo im Gleichgewicht: <b>H05 1.000 € / Z01 1.000 €</b>, chronologisch sortiert</span>
@@ -274,9 +327,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 11</div>
-  <h2>Schuldnermeinschaft — zwei Debitoren, ein Fall</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 11</div>
+    <h2>Schuldnermeinschaft — zwei Debitoren, ein Fall</h2>
+  </div>
   <img class="shot" src="./img/11-schuldnermeinschaft.webp" alt="Fall mit zwei Debitoren und Mahnung-PDF-Vorschau" loading="lazy" />
   <div class="points">
     <span>Beide echten Personen stehen als <b>Debitor 1 / Debitor 2</b> im IFF</span>
@@ -285,9 +340,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 12</div>
-  <h2>Sammelliste: eine Tabelle, drei Fälle</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 12</div>
+    <h2>Sammelliste: eine Tabelle, drei Fälle</h2>
+  </div>
   <img class="shot" src="./img/12-sammelliste.webp" alt="Drei Fallkarten aus der XLSX-Sammelliste, rechts die Tabellenvorschau" loading="lazy" />
   <div class="points">
     <span>Agent und Prüf-UI lesen die XLSX über denselben <b>Tabellen-Reader</b> — identische Zeilen</span>
@@ -296,9 +353,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 13</div>
-  <h2>Auswertung — A/B-Experimente mit Signifikanztest</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 13</div>
+    <h2>Auswertung — A/B-Experimente mit Signifikanztest</h2>
+  </div>
   <img class="shot" src="./img/13-auswertung.webp" alt="Auswertung mit Metriken, Runs-pro-Tag-Diagramm und A/B-Vergleich" loading="lazy" />
   <div class="points">
     <span>Runs, Tokens, Kosten, Akzeptanzrate — <b>PII-frei</b> aggregiert</span>
@@ -307,9 +366,11 @@
   </div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Schritt 14</div>
-  <h2>Verwaltung — Fachlichkeit bleibt konfigurierbar</h2>
+<section class="slide block">
+  <div class="head">
+    <div class="kicker">Schritt 14</div>
+    <h2>Verwaltung — Fachlichkeit bleibt konfigurierbar</h2>
+  </div>
   <img class="shot" src="./img/14-verwaltung.webp" alt="Verwaltung mit Aufbewahrung und Ereigniscodes-Tabelle" loading="lazy" />
   <div class="points">
     <span><b>Ereigniscodes (H/K/Z)</b> pro Einsatzstelle editierbar — Seed-Daten, keine hart codierte Fachlogik</span>
