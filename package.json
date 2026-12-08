@@ -34,7 +34,12 @@
     "test:release": "vitest run --config vitest.release.config.ts"
   },
   "overrides": {
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "unzipper": "^0.12.5",
+    "archiver-utils": {
+      "minimatch": "^11.0.11",
+      "glob": "^14.0.7"
+    }
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
