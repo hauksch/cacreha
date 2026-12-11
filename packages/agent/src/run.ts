@@ -20,6 +20,7 @@ import { listDocumentsTool, readDocumentTool, searchTextTool } from "./tools/doc
 import { askUserTool, type SubmissionState, submitIffTool } from "./tools/interaction.ts";
 import { type OcrProvider, ocrPageTool, ocrStatusTool } from "./tools/ocr.ts";
 import { listSheetsTool, readTableTool } from "./tools/tables.ts";
+import { transcribeDocumentTool } from "./tools/transcribe.ts";
 import {
   type AgentRunResult,
   DEFAULT_RUN_LIMITS,
@@ -27,6 +28,7 @@ import {
   type RunLimits,
   type SubmissionRecord,
   type ToolCallRecord,
+  type TranscribeClient,
   type UsageSummary,
 } from "./types.ts";
 
@@ -82,6 +84,8 @@ export interface RunCaseAgentOptions {
   /** Prior transcript for follow-up runs (e.g. user answered an earlier ask_user). */
   priorMessages?: AgentMessage[];
   ocr?: OcrProvider;
+  /** AI transcription side-request client; registered as a tool when present. */
+  transcription?: TranscribeClient;
   /** Live event tap for UI streaming (assistant deltas, tool progress). */
   onEvent?: (event: AgentEvent) => void | Promise<void>;
 }
@@ -111,23 +115,42 @@ export async function runCaseAgent(options: RunCaseAgentOptions): Promise<AgentR
   };
 
   const disabled = new Set(options.disabledTools ?? []);
+  // Extraction paths are registered per deployment toggle: the deployment
+  // enables local OCR, AI transcription or both — with both enabled the model
+  // chooses the path per document. With neither, the agent must ask the user.
   const tools: AgentTool<any>[] = [
     listDocumentsTool(options.bundle),
     readDocumentTool(options.bundle),
     searchTextTool(options.bundle),
     listSheetsTool(options.bundle),
     readTableTool(options.bundle),
-    ocrStatusTool(options.bundle, options.ocr),
-    ocrPageTool(options.bundle, options.ocr),
+    ...(options.ocr
+      ? [
+          ocrStatusTool(options.bundle, options.ocr, options.transcription),
+          ocrPageTool(options.bundle, options.ocr),
+        ]
+      : []),
+    ...(options.transcription
+      ? [transcribeDocumentTool(options.bundle, options.transcription)]
+      : []),
     askUserTool(callbacks),
     submitIffTool(callbacks, options.rules, submissionState, options.workItemId),
   ].filter((tool) => !disabled.has(tool.name));
+
+  const extractionMode: "both" | "ocr" | "ai" | undefined = options.ocr
+    ? options.transcription
+      ? "both"
+      : "ocr"
+    : options.transcription
+      ? "ai"
+      : undefined;
 
   const systemPrompt = buildSystemPrompt({
     metadataSet: options.metadataSet,
     eventCodes: options.rules.eventCodes,
     itemContext: options.itemContext,
     numberHints: options.numberHints,
+    extractionMode,
     patch: options.systemPromptPatch,
   });
 

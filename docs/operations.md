@@ -12,13 +12,54 @@ CCH_ADMIN_PASSWORD='<strong password>' CCH_MODEL='glm-5.3-flash' npm start
 ```
 
 - `CCH_ADMIN_PASSWORD` seeds the initial `admin` user **only while the users table is
-  empty**; change the password afterwards in Verwaltung → Benutzer. The boot refuses to
-  fail silently: without users and without the variable, startup logs a loud warning and
-  login is impossible until a user exists.
+  empty** and no bootstrap file applies (see below); change the password afterwards in
+  Verwaltung → Benutzer. The boot refuses to fail silently: without users and without the
+  variable, startup logs a loud warning and login is impossible until a user exists.
+- **Bootstrap file** (alternative to `CCH_ADMIN_PASSWORD`): a `bootstrap.json`
+  (path `CCH_BOOTSTRAP_FILE`, default `./bootstrap.json`, template:
+  [bootstrap.example.json](../bootstrap.example.json)) describes the initial deployment
+  state — admin/other users, clients, AI + transcription settings, extraction toggles,
+  retention, number hints, event codes. It is applied **only to a fresh database** (no
+  users, no config rows, no items); afterwards the database is the source of truth and
+  the file is ignored. An invalid file aborts the boot loudly. The file contains a
+  plaintext password — it is gitignored; treat it like a secret.
+
+```jsonc
+{
+  "admin": { "name": "admin", "password": "≥ 8 Zeichen" },
+  "transcription": {
+    "apiStyle": "openai", // oder "anthropic" (Messages-API)
+    "model": "ein-bildfaehiges-modell", // never hard-coded anywhere
+    "baseUrl": "https://gateway.example.com/v1", // leer = Stil-Standard
+    "apiKeyEnv": "TRANSCRIBE_API_KEY" // NAME der Env-Variablen mit dem Key
+  },
+  "extraction": { "ocr": true, "ai": true }
+}
+```
+
 - Without a configured KI-Modell (Verwaltung → Einstellungen or `CCH_MODEL`) the UI and
   all non-run features work; every run fails clearly. Boot logs a warning.
 - The data directory (`CCH_DATA_DIR`, default `./data`) holds the SQLite database, the
   file store and OCR caches. It must be writable — boot fails fast otherwise.
+
+## Document extraction (OCR vs. AI transcription)
+
+Verwaltung → Einstellungen → „Dokument-Erkennung" toggles the two extraction paths
+independently (applied to the next run):
+
+- **Lokales OCR** (`ocr_status`/`ocr_page`, Tesseract worker pool): runs inside the
+  firm — page images never leave the box. Default on.
+- **KI-Transkription** (`transcribe_document`): sends a page image (PNG/JPEG, ≤ 4 MB)
+  to the configured endpoint and returns its text; the image never enters the agent's
+  own context. Wire style (Anthropic Messages / OpenAI Chat Completions), model, base
+  URL and the _name_ of the API-key environment variable are configured per
+  deployment. Both toggles on = both tools registered and the model chooses the path
+  per document.
+
+Data-protection note: the AI path transfers the page image to the configured provider —
+for PII-bearing correspondence this is a controller decision (DPA, endpoint location).
+Local OCR remains the PII-local path. Both paths' results are regular chat/tool records
+and follow the retention purge.
 
 ## Environment variables
 
@@ -37,6 +78,7 @@ CCH_ADMIN_PASSWORD='<strong password>' CCH_MODEL='glm-5.3-flash' npm start
 | `CCH_LOG_LEVEL`                         | `info`               | Pino level (`silent` disables request logs). Cookies/API keys are redacted.                                                                                     |
 | `CCH_SHUTDOWN_GRACE_S`                  | `30`                 | Seconds to wait for active runs on SIGTERM before giving up.                                                                                                    |
 | `CCH_BACKUP_DIR`                        | `<dataDir>/backups`  | Snapshot target for `npm run db:backup`.                                                                                                                        |
+| `CCH_BOOTSTRAP_FILE`                    | `./bootstrap.json`   | First-boot bootstrap file (see below) — applied **only** to a fresh database.                                                                                   |
 | `CCH_WEB_DIST`                          | —                    | Serve the SPA from this directory (production: `packages/web/dist`).                                                                                            |
 
 ## Releases

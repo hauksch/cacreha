@@ -1,6 +1,7 @@
 import type { StBundle } from "@cch/ingest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { int, obj, str } from "@earendil-works/pi-schema";
+import type { TranscribeClient } from "../types.ts";
 
 /**
  * OCR provider boundary. v1 ships an in-process implementation
@@ -37,6 +38,7 @@ function needsOcrPages(bundle: StBundle, docId?: string): string[] {
 export function ocrStatusTool(
   bundle: StBundle,
   provider: OcrProvider | undefined,
+  transcription?: TranscribeClient,
 ): AgentTool<typeof statusParams> {
   const statusParams = obj({
     doc_id: str({ description: "Dokument-ID (optional: nur dieses Dokument prüfen)" }),
@@ -55,20 +57,27 @@ export function ocrStatusTool(
       const status = engine.available
         ? `OCR verfügbar: ${engine.engine}`
         : `OCR nicht verfügbar: ${engine.reason}`;
+      const ai = transcription ? await transcription.status() : undefined;
+      const aiLine = ai
+        ? ai.available
+          ? `KI-Transkription verfügbar (Modell ${ai.model}) — Werkzeug transcribe_document für Scans/Bilder.`
+          : `KI-Transkription nicht verfügbar: ${ai.reason}`
+        : "";
       return {
         content: [
           {
             type: "text" as const,
-            text: `${status}\n${docs.join("\n") || "keine Dokumente mit fehlendem OCR-Text"}`,
+            text: `${status}${aiLine ? `\n${aiLine}` : ""}\n${docs.join("\n") || "keine Dokumente mit fehlendem OCR-Text"}`,
           },
         ],
-        details: { engine },
+        details: { engine, ai: ai ?? null },
       };
     },
   };
 }
 
-function findImagePage(
+/** Locates an image doc for OCR/transcription; images only — PDFs are not rasterized. */
+export function findImagePage(
   bundle: StBundle,
   docId: string,
   page: number,

@@ -36,6 +36,8 @@ export interface ServerConfig {
   shutdownGraceS: number;
   /** Directory for `npm run db:backup` snapshots (default: <dataDir>/backups). */
   backupDir: string | undefined;
+  /** First-boot bootstrap file, applied only to a fresh database (CCH_BOOTSTRAP_FILE). */
+  bootstrapFile: string | undefined;
 }
 
 function num(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -71,5 +73,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     maxConcurrentRuns: Math.max(1, num(env, "CCH_MAX_CONCURRENT_RUNS", 4)),
     shutdownGraceS: Math.max(1, num(env, "CCH_SHUTDOWN_GRACE_S", 30)),
     backupDir: env.CCH_BACKUP_DIR,
+    bootstrapFile: env.CCH_BOOTSTRAP_FILE,
   };
 }

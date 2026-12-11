@@ -1,6 +1,7 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { buildApp } from "./app.ts";
+import { applyBootstrap, readBootstrapFile } from "./bootstrap.ts";
 import { loadConfig } from "./config.ts";
 import { recoverAfterCrash } from "./lifecycle.ts";
 import { RetentionService } from "./retention-service.ts";
@@ -43,7 +44,9 @@ export async function main(): Promise<void> {
       },
     { provider: config.llmProvider, model: config.llmModelId },
   );
-  const { services, store, queue } = createAppServices(config, { runExecutor: executor });
+  const { services, store, queue, freshDatabase } = createAppServices(config, {
+    runExecutor: executor,
+  });
   configServiceRef = services.configService;
   const retention = new RetentionService(services.db, store, services.items);
 
@@ -57,7 +60,18 @@ export async function main(): Promise<void> {
   }
   services.auth.purgeExpiredSessions();
 
-  if (services.auth.countUsers() === 0) {
+  // First-boot bootstrap: a bootstrap file is honored ONLY on a fresh database
+  // (no users, no config, no items); afterwards the database rules. A missing
+  // file on a fresh DB falls through to the CCH_ADMIN_PASSWORD flow below.
+  const bootstrapPath = config.bootstrapFile ?? path.join(process.cwd(), "bootstrap.json");
+  let bootstrapped = false;
+  if (freshDatabase && existsSync(bootstrapPath)) {
+    const applied = applyBootstrap(services, readBootstrapFile(bootstrapPath));
+    bootstrapped = applied.length > 0;
+    log(`bootstrap angewendet (${bootstrapPath}): ${applied.join(", ")}`);
+  }
+
+  if (services.auth.countUsers() === 0 && !bootstrapped) {
     if (config.adminPassword) {
       services.auth.createUser("admin", "admin", config.adminPassword);
       log("seeded admin user");

@@ -104,7 +104,23 @@ export interface BuildPromptOptions {
   itemContext?: string;
   /** Deployment-configured number pattern hints, injected as a hints section. */
   numberHints?: NumberHints;
+  /** Which document-extraction paths are enabled for this deployment. */
+  extractionMode?: "both" | "ocr" | "ai";
   patch?: PromptPatch;
+}
+
+/** Guidance for reading scans/images, matching the enabled extraction tools. */
+function renderExtractionHint(mode: "both" | "ocr" | "ai"): string {
+  const choice =
+    mode === "both"
+      ? "Beide Wege sind verfügbar — wähle pro Dokument: Texterkennung (ocr_page) für sauberen Druck, KI-Transkription (transcribe_document) für Handschrift, Stempel, schiefe Scans oder wenn ocr_page wenig liefert."
+      : mode === "ai"
+        ? "Nur die KI-Transkription (transcribe_document) ist verfügbar — nutze sie für Bilder/Scans."
+        : "Nur die lokale Texterkennung (ocr_page) ist verfügbar.";
+  return `## Dokumente lesen (Scans/Bilder)
+
+Bilddokumente enthalten keinen Textlayer. ${choice}
+Prüfe mit \`ocr_status\`, was fehlt, und lies Ergebnisse kritisch — bei Unstimmigkeiten frag den Benutzer.`;
 }
 
 /** Aktenzeichen-/Mandantennummern-Hinweise aus der Verwaltung. */
@@ -153,6 +169,7 @@ export function buildSystemPrompt(options: BuildPromptOptions): string {
     parts.push(`## Ereigniscodes (Tabelle)\n${codeLines}`);
     parts.push(RULES_SUMMARY);
     parts.push(WORKFLOW);
+    if (options.extractionMode) parts.push(renderExtractionHint(options.extractionMode));
     if (options.numberHints) parts.push(renderNumberHints(options.numberHints));
     if (options.itemContext) parts.push(`## Vorgangs-Kontext\n${options.itemContext}`);
   }
