@@ -42,9 +42,10 @@ export class ClientService {
   }
 
   async get(id: string): Promise<ClientRecord | undefined> {
-    const row = (await this.#db.get("SELECT id, clientno, name, settings FROM clients WHERE id = ?", [
-      id,
-    ])) as { id: string; clientno: string; name: string; settings: string } | undefined;
+    const row = (await this.#db.get(
+      "SELECT id, clientno, name, settings FROM clients WHERE id = ?",
+      [id],
+    )) as { id: string; clientno: string; name: string; settings: string } | undefined;
     if (!row) return undefined;
     return { ...row, settings: JSON.parse(row.settings || "{}") as Record<string, unknown> };
   }

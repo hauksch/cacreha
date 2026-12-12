@@ -59,7 +59,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
 
     const idempotencyKey = request.headers["idempotency-key"] as string | undefined;
     if (idempotencyKey) {
-      const existing = services.items.getItem(`item_${idempotencyKey}`);
+      const existing = await services.items.getItem(`item_${idempotencyKey}`);
       if (existing) return existing;
     }
 
@@ -68,7 +68,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     // their own title, otherwise the first filename is used.
     const finalTitle = isSystem
       ? title || sources[0]?.filename || "Vorgang"
-      : title.trim() || services.items.generateUploadTitle();
+      : title.trim() || (await services.items.generateUploadTitle());
     const item = await services.items.createItem({
       title: finalTitle,
       sources,
@@ -86,7 +86,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
-      const item = services.items.getItem(itemId);
+      const item = await services.items.getItem(itemId);
       if (!item) return reply.code(404).send({ error: "not found" });
       if (item.status === "exported")
         return reply.code(409).send({ error: "Vorgang ist exportiert und abgeschlossen" });
@@ -116,7 +116,10 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const result = await services.items.appendFiles(itemId, sources, request.user!.id);
       if (!result.ok) return reply.code(409).send({ error: result.reason });
       services.ws.broadcast(itemId, { type: "files_appended", item_id: itemId });
-      return itemDetail(services.items.getItem(itemId)!, services.items.ingestData(itemId));
+      return itemDetail(
+        (await services.items.getItem(itemId))!,
+        await services.items.ingestData(itemId),
+      );
     },
   );
 
@@ -124,17 +127,17 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
   app.get("/api/v1/items", { preHandler: guards.requireUser("clerk") }, async (request) => {
     const { status, assignee } = request.query as { status?: string; assignee?: string };
     const user = request.user!;
-    return services.items
-      .listItems({ status, assignee, viewer: { id: user.id, role: user.role } })
-      .map((item) => ({ ...item }));
+    return (
+      await services.items.listItems({ status, assignee, viewer: { id: user.id, role: user.role } })
+    ).map((item) => ({ ...item }));
   });
 
   app.get(
     "/api/v1/items/:id",
     { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
     async (request, reply) => {
-      const item = services.items.getItem((request.params as { id: string }).id)!;
-      return itemDetail(item, services.items.ingestData(item.id));
+      const item = (await services.items.getItem((request.params as { id: string }).id))!;
+      return itemDetail(item, await services.items.ingestData(item.id));
     },
   );
 
@@ -143,7 +146,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
-      const item = services.items.getItem(itemId);
+      const item = await services.items.getItem(itemId);
       if (item?.status === "exported")
         return reply.code(409).send({ error: "Vorgang ist exportiert und abgeschlossen" });
       const { content, message_id } = request.body as { content?: string; message_id?: string };
@@ -151,11 +154,11 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
       if (content.length > 8000)
         return reply.code(400).send({ error: "Nachricht zu lang (maximal 8000 Zeichen)" });
       if (message_id) {
-        const ok = services.runs.answerQuestion(itemId, message_id, content);
+        const ok = await services.runs.answerQuestion(itemId, message_id, content);
         if (!ok) return reply.code(409).send({ error: "question no longer pending" });
         return { ok: true };
       }
-      const message = services.items.addMessage(itemId, null, "user", content);
+      const message = await services.items.addMessage(itemId, null, "user", content);
       services.ws.broadcast(itemId, {
         type: "user_message",
         item_id: itemId,
@@ -180,13 +183,12 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
     async (request) => {
       const itemId = (request.params as { id: string }).id;
-      return services.db.sqlite
-        .prepare(
-          `SELECT tc.tool_call_id, tc.run_id, tc.tool, tc.args_summary, tc.duration_ms, tc.is_error, tc.created_at
-           FROM tool_calls tc JOIN agent_runs r ON r.id = tc.run_id
-           WHERE r.work_item_id = ? ORDER BY tc.created_at, tc.id`,
-        )
-        .all(itemId);
+      return services.db.all(
+        `SELECT tc.tool_call_id, tc.run_id, tc.tool, tc.args_summary, tc.duration_ms, tc.is_error, tc.created_at
+         FROM tool_calls tc JOIN agent_runs r ON r.id = tc.run_id
+         WHERE r.work_item_id = ? ORDER BY tc.created_at, tc.id`,
+        [itemId],
+      );
     },
   );
 
@@ -206,20 +208,18 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
-      const submission = services.db.sqlite
-        .prepare(
-          "SELECT id FROM iff_submissions WHERE work_item_id = ? AND accepted = 1 AND status != 'signed_off' ORDER BY created_at DESC LIMIT 1",
-        )
-        .get(itemId) as { id: string } | undefined;
+      const submission = (await services.db.get(
+        "SELECT id FROM iff_submissions WHERE work_item_id = ? AND accepted = 1 AND status != 'signed_off' ORDER BY created_at DESC LIMIT 1",
+        [itemId],
+      )) as { id: string } | undefined;
       if (!submission)
         return reply.code(409).send({ error: "no accepted IFF submission to sign off" });
-      services.db.sqlite
-        .prepare(
-          "UPDATE iff_submissions SET status = 'signed_off', signed_off_at = ?, signed_off_by = ? WHERE id = ?",
-        )
-        .run(new Date().toISOString(), request.user!.id, submission.id);
-      services.items.setStatus(itemId, "ready_for_export");
-      services.items.audit(request.user!.id, "item.signoff", itemId, submission.id);
+      await services.db.run(
+        "UPDATE iff_submissions SET status = 'signed_off', signed_off_at = ?, signed_off_by = ? WHERE id = ?",
+        [new Date().toISOString(), request.user!.id, submission.id],
+      );
+      await services.items.setStatus(itemId, "ready_for_export");
+      await services.items.audit(request.user!.id, "item.signoff", itemId, submission.id);
       services.ws.broadcast(itemId, {
         type: "signed_off",
         item_id: itemId,
@@ -234,16 +234,16 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: [guards.requireUser("clerk"), guards.requireAssigned()] },
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
-      const item = services.items.getItem(itemId);
+      const item = await services.items.getItem(itemId);
       if (!item) return reply.code(404).send({ error: "not found" });
       if (item.status !== "ready_for_export")
         return reply
           .code(409)
           .send({ error: "nur freigegebene Vorgänge können widerrufen werden" });
-      const submission = services.runs.revokeSignedOffSubmission(itemId);
+      const submission = await services.runs.revokeSignedOffSubmission(itemId);
       if (!submission) return reply.code(409).send({ error: "no signed-off submission found" });
-      services.items.setStatus(itemId, "awaiting_signoff");
-      services.items.audit(request.user!.id, "item.revoke-signoff", itemId, submission.id);
+      await services.items.setStatus(itemId, "awaiting_signoff");
+      await services.items.audit(request.user!.id, "item.revoke-signoff", itemId, submission.id);
       services.ws.broadcast(itemId, {
         type: "signoff_revoked",
         item_id: itemId,
@@ -259,9 +259,9 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
       const { user_id } = request.body as { user_id?: string | null };
-      if (user_id && !services.auth.userById(user_id))
+      if (user_id && !(await services.auth.userById(user_id)))
         return reply.code(400).send({ error: "unknown user" });
-      services.items.assign(itemId, request.user!.id, user_id ?? null);
+      await services.items.assign(itemId, request.user!.id, user_id ?? null);
       return { ok: true };
     },
   );
@@ -277,11 +277,11 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
       if (!trimmed) return reply.code(400).send({ error: "title required" });
       if (trimmed.length > 200)
         return reply.code(400).send({ error: "Titel zu lang (max. 200 Zeichen)" });
-      const item = services.items.getItem(itemId);
+      const item = await services.items.getItem(itemId);
       if (!item) return reply.code(404).send({ error: "not found" });
       if (item.status === "exported")
         return reply.code(409).send({ error: "Vorgang ist exportiert und abgeschlossen" });
-      services.items.renameItem(itemId, trimmed, request.user!.id);
+      await services.items.renameItem(itemId, trimmed, request.user!.id);
       services.ws.broadcast(itemId, { type: "item_renamed", item_id: itemId });
       return { ok: true, title: trimmed };
     },
@@ -295,13 +295,12 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
-      const latest = services.db.sqlite
-        .prepare(
-          "SELECT iff_json FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-        )
-        .get(itemId) as { iff_json: string } | undefined;
+      const latest = (await services.db.get(
+        "SELECT iff_json FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        [itemId],
+      )) as { iff_json: string } | undefined;
       if (!latest) return reply.code(404).send({ error: "keine IFF-Einreichung im Vorgang" });
-      const adapter = services.export.activeAdapter();
+      const adapter = await services.export.activeAdapter();
       const iff = JSON.parse(latest.iff_json);
       const check = adapter.check(iff);
       if (!check.ok) {
@@ -329,7 +328,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
       const user = request.user!;
-      const item = services.items.getItem(itemId);
+      const item = await services.items.getItem(itemId);
       if (!item) return reply.code(404).send({ error: "not found" });
       if (item.assigned_user_id !== null && !["teamleader", "admin"].includes(user.role)) {
         return reply.code(403).send({ error: "item is assigned" });
@@ -337,7 +336,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const confirm =
         (request.body as { confirm?: boolean } | undefined)?.confirm === true ||
         (request.query as { confirm?: string }).confirm === "true";
-      const result = services.items.deleteItem(itemId, user.id, confirm);
+      const result = await services.items.deleteItem(itemId, user.id, confirm);
       if (!result.ok) return reply.code(409).send(result);
       return { ok: true };
     },
@@ -347,11 +346,10 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     "/api/v1/items/:id/submissions",
     { preHandler: [guards.requireUser("clerk"), guards.requireCanSee()] },
     async (request) => {
-      return services.db.sqlite
-        .prepare(
-          "SELECT id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at, rowid",
-        )
-        .all((request.params as { id: string }).id);
+      return services.db.all(
+        "SELECT id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at, rowid",
+        [(request.params as { id: string }).id],
+      );
     },
   );
 
@@ -360,10 +358,10 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     "/api/v1/runs/:id",
     { preHandler: guards.requireUser("clerk") },
     async (request, reply) => {
-      const run = services.runs.runById((request.params as { id: string }).id);
+      const run = await services.runs.runById((request.params as { id: string }).id);
       if (!run) return reply.code(404).send({ error: "not found" });
       // Run details are PII-free, but visibility follows the item.
-      const item = services.items.getItem(run.work_item_id);
+      const item = await services.items.getItem(run.work_item_id);
       if (!item) return reply.code(404).send({ error: "not found" });
       const user = request.user!;
       if (user.role === "clerk" && !canSeeItem(item, user)) {
@@ -372,7 +370,7 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
       return {
         ...run,
         usage: JSON.parse(run.usage_json),
-        tool_calls: services.runs.toolCallsFor(run.id),
+        tool_calls: await services.runs.toolCallsFor(run.id),
       };
     },
   );
@@ -383,11 +381,11 @@ export function registerItemRoutes(app: FastifyInstance, ctx: RouteContext): voi
     { preHandler: guards.requireUser("admin") },
     async (request, reply) => {
       const itemId = (request.params as { id: string }).id;
-      const trace = buildItemTrace(services.db, services.items, itemId);
+      const trace = await buildItemTrace(services.db, services.items, itemId);
       if (trace === null) return reply.code(404).send({ error: "not found" });
       reply.header("Content-Type", "text/plain; charset=utf-8");
       reply.header("Content-Disposition", `attachment; filename="trace-${itemId}.txt"`);
-      services.items.audit(request.user!.id, "item.trace", itemId, "");
+      await services.items.audit(request.user!.id, "item.trace", itemId, "");
       return trace;
     },
   );

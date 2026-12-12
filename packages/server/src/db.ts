@@ -1,5 +1,5 @@
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { Pool, types as pgTypes } from "pg";
 
 /**
@@ -64,16 +64,16 @@ class SqliteEngine implements Engine {
   }
 
   async run(sql: string, params: unknown[] = []): Promise<QueryResult> {
-    const result = this.#statement(sql).run(...params);
+    const result = this.#statement(sql).run(...(params as SQLInputValue[]));
     return { changes: Number(result.changes) };
   }
 
   async get(sql: string, params: unknown[] = []): Promise<unknown | undefined> {
-    return this.#statement(sql).get(...params);
+    return this.#statement(sql).get(...(params as SQLInputValue[]));
   }
 
   async all(sql: string, params: unknown[] = []): Promise<unknown[]> {
-    return this.#statement(sql).all(...params);
+    return this.#statement(sql).all(...(params as SQLInputValue[]));
   }
 
   async exec(sql: string): Promise<void> {

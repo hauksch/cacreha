@@ -39,8 +39,8 @@ export class ExportService {
    * cases; adapter-specific conversion checks for scripts live in the test
    * suite (XSD).
    */
-  activeAdapter(): SerializerAdapter {
-    const cfg = this.#config.getExportAdapter();
+  async activeAdapter(): Promise<SerializerAdapter> {
+    const cfg = await this.#config.getExportAdapter();
     if (!cfg.script) return placeholderXmlAdapter;
     return {
       id: cfg.name?.trim() || "custom-script",
@@ -50,34 +50,32 @@ export class ExportService {
     };
   }
 
-  readyItemIds(itemIds?: string[]): string[] {
+  async readyItemIds(itemIds?: string[]): Promise<string[]> {
     if (itemIds && itemIds.length > 0) return itemIds;
-    return (
-      this.#db.sqlite
-        .prepare("SELECT id FROM work_items WHERE status = 'ready_for_export' ORDER BY created_at")
-        .all() as Array<{ id: string }>
-    ).map((r) => r.id);
+    const rows = (await this.#db.all(
+      "SELECT id FROM work_items WHERE status = 'ready_for_export' ORDER BY created_at",
+    )) as Array<{ id: string }>;
+    return rows.map((r) => r.id);
   }
 
-  latestSignedOff(itemId: string): SubmissionRow | undefined {
-    const rows = this.#db.sqlite
-      .prepare(
-        "SELECT id, work_item_id, iff_json, status, signed_off_at FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC LIMIT 1",
-      )
-      .all(itemId) as unknown as SubmissionRow[];
+  async latestSignedOff(itemId: string): Promise<SubmissionRow | undefined> {
+    const rows = (await this.#db.all(
+      "SELECT id, work_item_id, iff_json, status, signed_off_at FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC LIMIT 1",
+      [itemId],
+    )) as unknown as SubmissionRow[];
     return rows[0];
   }
 
   /** Sends a ZIP with one folder per item; replies 404 when nothing is ready. */
   async sendZip(reply: FastifyReply, itemIds: string[], actorId: string): Promise<void> {
-    const adapter = this.activeAdapter();
+    const adapter = await this.activeAdapter();
     const entries: ExportEntry[] = [];
     const errors: Array<{ item_id: string; error: string }> = [];
     const exportedItemIds: string[] = [];
     for (const itemId of itemIds) {
-      const submission = this.latestSignedOff(itemId);
+      const submission = await this.latestSignedOff(itemId);
       if (!submission) continue;
-      const item = this.#items.getItem(itemId);
+      const item = await this.#items.getItem(itemId);
       if (!item) continue;
       const iff = JSON.parse(submission.iff_json) as Parameters<
         typeof placeholderXmlAdapter.serialize
@@ -114,9 +112,9 @@ export class ExportService {
     // A successful export completes the items: „exportbereit“ → „exportiert“.
     // Items with conversion errors stay in „exportbereit“.
     for (const itemId of exportedItemIds) {
-      this.#items.setStatus(itemId, "exported");
+      await this.#items.setStatus(itemId, "exported");
     }
-    this.#items.audit(
+    await this.#items.audit(
       actorId,
       "item.exported",
       exportedItemIds.join(","),
@@ -144,7 +142,7 @@ export class ExportService {
     };
     archive.append(JSON.stringify(manifest, null, 2), { name: "manifest.json" });
     void archive.finalize();
-    this.#items.audit(actorId, "export.zip", itemIds.join(","), `${entries.length} files`);
+    await this.#items.audit(actorId, "export.zip", itemIds.join(","), `${entries.length} files`);
     await reply.send(archive);
   }
 }

@@ -106,7 +106,11 @@ export class ConfigService {
     return next;
   }
 
-  async getExportAdapter(): Promise<{ script: string | null; xsd: string | null; name: string | null }> {
+  async getExportAdapter(): Promise<{
+    script: string | null;
+    xsd: string | null;
+    name: string | null;
+  }> {
     const stored = (await this.getConfig("export_adapter")) as
       | { script?: string | null; xsd?: string | null; name?: string | null }
       | undefined;
@@ -132,7 +136,8 @@ export class ConfigService {
 
   /** AI transcription endpoint (Verwaltung-editable; key stays in the env). */
   async getTranscription(): Promise<TranscriptionSettings> {
-    const stored = ((await this.getConfig("transcription")) ?? {}) as Partial<TranscriptionSettings>;
+    const stored = ((await this.getConfig("transcription")) ??
+      {}) as Partial<TranscriptionSettings>;
     return {
       apiStyle: stored.apiStyle === "anthropic" ? "anthropic" : "openai",
       model: stored.model ?? "",

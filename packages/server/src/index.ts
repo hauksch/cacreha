@@ -33,10 +33,10 @@ export async function main(): Promise<void> {
 
   // The executor reads AI settings per run — Verwaltung changes apply
   // to the next run without a restart.
-  let configServiceRef: { getAiSettings: () => ResolvedAiSettings } | undefined;
+  let configServiceRef: { getAiSettings: () => Promise<ResolvedAiSettings> } | undefined;
   const executor = createPiExecutor(
-    () =>
-      configServiceRef?.getAiSettings() ?? {
+    async () =>
+      (await configServiceRef?.getAiSettings()) ?? {
         provider: config.llmProvider,
         model: config.llmModelId,
         thinkingLevel: config.thinkingLevel,
@@ -44,7 +44,7 @@ export async function main(): Promise<void> {
       },
     { provider: config.llmProvider, model: config.llmModelId },
   );
-  const { services, store, queue, freshDatabase } = createAppServices(config, {
+  const { services, store, queue, freshDatabase } = await createAppServices(config, {
     runExecutor: executor,
   });
   configServiceRef = services.configService;
@@ -52,13 +52,13 @@ export async function main(): Promise<void> {
 
   // A previous crash may have left transient states behind; without recovery
   // the affected items could never be started again.
-  const recovery = recoverAfterCrash(services.db, services.items);
+  const recovery = await recoverAfterCrash(services.db, services.items);
   if (recovery.runsFailed + recovery.jobsFailed + recovery.itemsFailed > 0) {
     log(
       `crash recovery: ${recovery.runsFailed} Läufe, ${recovery.jobsFailed} Queue-Jobs, ${recovery.itemsFailed} Vorgänge als fehlgeschlagen markiert`,
     );
   }
-  services.auth.purgeExpiredSessions();
+  await services.auth.purgeExpiredSessions();
 
   // First-boot bootstrap: a bootstrap file is honored ONLY on a fresh database
   // (no users, no config, no items); afterwards the database rules. A missing
@@ -66,12 +66,12 @@ export async function main(): Promise<void> {
   const bootstrapPath = config.bootstrapFile ?? path.join(process.cwd(), "bootstrap.json");
   let bootstrapped = false;
   if (freshDatabase && existsSync(bootstrapPath)) {
-    const applied = applyBootstrap(services, readBootstrapFile(bootstrapPath));
+    const applied = await applyBootstrap(services, readBootstrapFile(bootstrapPath));
     bootstrapped = applied.length > 0;
     log(`bootstrap angewendet (${bootstrapPath}): ${applied.join(", ")}`);
   }
 
-  if (services.auth.countUsers() === 0 && !bootstrapped) {
+  if ((await services.auth.countUsers()) === 0 && !bootstrapped) {
     if (config.adminPassword) {
       services.auth.createUser("admin", "admin", config.adminPassword);
       log("seeded admin user");
@@ -82,7 +82,7 @@ export async function main(): Promise<void> {
     }
   }
 
-  const ai = services.configService.getAiSettings();
+  const ai = await services.configService.getAiSettings();
   if (!ai.model && !config.demo) {
     console.warn(
       "[cch] KEIN KI-MODELL konfiguriert — Runs werden fehlschlagen. Provider/Modell in der Verwaltung unter „Einstellungen“ setzen (oder CCH_PROVIDER/CCH_MODEL).",
@@ -93,19 +93,19 @@ export async function main(): Promise<void> {
   queue.startWorker(config.queueConcurrency);
 
   // Retention + session sweeper: hourly.
-  const sweep = (): void => {
+  const sweep = async (): Promise<void> => {
     try {
-      const purged = retention.purgeExpired(
-        services.configService.getRetentionDays(config.retentionDays),
+      const purged = await retention.purgeExpired(
+        await services.configService.getRetentionDays(config.retentionDays),
       );
       for (const itemId of purged) log(`retention: Vorgang ${itemId} bereinigt`);
-      const sessions = services.auth.purgeExpiredSessions();
+      const sessions = await services.auth.purgeExpiredSessions();
       if (sessions > 0) log(`housekeeping: ${sessions} abgelaufene Sitzungen gelöscht`);
     } catch (error) {
       console.error("[cch] sweeper failed:", error);
     }
   };
-  const sweeper = setInterval(sweep, 3600 * 1000);
+  const sweeper = setInterval(() => void sweep(), 3600 * 1000);
   sweeper.unref();
 
   await app.listen({ port: config.port, host: config.host });
@@ -140,7 +140,7 @@ export async function main(): Promise<void> {
         `${stillActive.length} Läufe noch aktiv — Prozess wird beendet; beim nächsten Start markiert crash-recovery sie als fehlgeschlagen.`,
       );
     } else {
-      services.db.close();
+      await services.db.close();
     }
     process.exit(0);
   };

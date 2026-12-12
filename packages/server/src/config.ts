@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { DbDriver } from "./db.ts";
 
 export interface ServerConfig {
   port: number;
@@ -38,6 +39,10 @@ export interface ServerConfig {
   backupDir: string | undefined;
   /** First-boot bootstrap file, applied only to a fresh database (CCH_BOOTSTRAP_FILE). */
   bootstrapFile: string | undefined;
+  /** Database driver: sqlite (default, file-per-deployment) or postgres. */
+  dbDriver: DbDriver;
+  /** Postgres connection string (required when dbDriver is postgres). */
+  databaseUrl: string | undefined;
 }
 
 function num(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -74,5 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     shutdownGraceS: Math.max(1, num(env, "CCH_SHUTDOWN_GRACE_S", 30)),
     backupDir: env.CCH_BACKUP_DIR,
     bootstrapFile: env.CCH_BOOTSTRAP_FILE,
+    dbDriver: env.CCH_DB_DRIVER === "postgres" ? "postgres" : "sqlite",
+    databaseUrl: env.CCH_DATABASE_URL,
   };
 }

@@ -26,8 +26,9 @@ describe("bootstrap", () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  function freshServices() {
+  async function freshServices() {
     const db = new Db(dataDir);
+    await db.ready();
     const store = new FileStore(dataDir, db);
     const configService = new ConfigService(db);
     const auth = new AuthService(db);
@@ -36,18 +37,20 @@ describe("bootstrap", () => {
     return { db, services: { auth, clients, configService, items } as unknown as AppServices };
   }
 
-  it("detects a fresh database and stops being fresh after use", () => {
+  it("detects a fresh database and stops being fresh after use", async () => {
     const db = new Db(dataDir);
+    await db.ready();
     // Must run before ConfigService construction — its constructor seeds the
     // event_codes row into the config table.
-    expect(isFreshDatabase(db)).toBe(true);
+    expect(await isFreshDatabase(db)).toBe(true);
     const configService = new ConfigService(db);
-    expect(isFreshDatabase(db)).toBe(false);
+    await configService.init();
+    expect(await isFreshDatabase(db)).toBe(false);
     const auth = new AuthService(db);
-    auth.createUser("admin", "admin", "geheim-1234");
-    expect(isFreshDatabase(db)).toBe(false);
+    await auth.createUser("admin", "admin", "geheim-1234");
+    expect(await isFreshDatabase(db)).toBe(false);
     void configService;
-    db.close();
+    await db.close();
   });
 
   it("readBootstrapFile parses and validates", () => {
@@ -89,9 +92,9 @@ describe("bootstrap", () => {
     expect(() => readBootstrapFile(badRegex)).toThrow(/gültiger regulärer Ausdruck/);
   });
 
-  it("applyBootstrap populates users, clients and settings on a fresh deployment", () => {
-    const { db, services } = freshServices();
-    const applied = applyBootstrap(services, {
+  it("applyBootstrap populates users, clients and settings on a fresh deployment", async () => {
+    const { db, services } = await freshServices();
+    const applied = await applyBootstrap(services, {
       admin: { name: "admin", password: "geheim-1234" },
       users: [{ name: "anna", role: "clerk", password: "anna-pass-1" }],
       clients: [{ clientno: "4711", name: "Muster GmbH" }],
@@ -102,16 +105,18 @@ describe("bootstrap", () => {
 
     expect(applied.length).toBeGreaterThan(3);
     // Admin + additional user can log in with their bootstrap passwords.
-    expect(services.auth.authenticatePassword("admin", "geheim-1234")).not.toBeNull();
-    expect(services.auth.authenticatePassword("anna", "anna-pass-1")?.user.role).toBe("clerk");
-    expect(services.clients.list().some((c) => c.clientno === "4711")).toBe(true);
-    const transcription = services.configService.getTranscription();
+    expect(await services.auth.authenticatePassword("admin", "geheim-1234")).not.toBeNull();
+    expect((await services.auth.authenticatePassword("anna", "anna-pass-1"))?.user.role).toBe(
+      "clerk",
+    );
+    expect((await services.clients.list()).some((c) => c.clientno === "4711")).toBe(true);
+    const transcription = await services.configService.getTranscription();
     expect(transcription.apiStyle).toBe("anthropic");
     expect(transcription.model).toBe("vision-prod");
     expect(transcription.apiKeyEnv).toBe("VISION_KEY");
-    expect(services.configService.getExtraction()).toEqual({ ocr: false, ai: true });
-    expect(services.configService.getRetentionDays(14)).toBe(21);
-    const audit = db.sqlite
+    expect(await services.configService.getExtraction()).toEqual({ ocr: false, ai: true });
+    expect(await services.configService.getRetentionDays(14)).toBe(21);
+    const audit = await db.sqlite
       .prepare("SELECT action FROM audit_log WHERE action = 'bootstrap.apply'")
       .all();
     expect(audit.length).toBe(1);

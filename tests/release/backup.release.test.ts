@@ -15,11 +15,12 @@ describe("release: db backup round-trip", () => {
   let backupDir: string;
   let db: Db;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     dataDir = path.join(process.env.TMPDIR ?? "/tmp", `cch-release-backup-${Date.now()}`);
     mkdirSync(dataDir, { recursive: true });
     backupDir = path.join(dataDir, "backups");
     db = new Db(dataDir);
+    await db.ready();
   });
 
   afterEach(() => {
@@ -64,10 +65,14 @@ describe("release: db backup round-trip", () => {
     // Snapshot öffnen und Zeilen gegen die Live-DB prüfen.
     const newest = path.join(backupDir, snapshots.sort().at(-1)!);
     const snapshot = new DatabaseSync(newest);
-    const countIn = (d: typeof db, table: string): number =>
-      Number(d.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n ?? 0);
-    expect(countIn(snapshot, "work_items")).toBe(countIn(db.sqlite, "work_items"));
-    expect(countIn(snapshot, "files")).toBe(countIn(db.sqlite, "files"));
+    const countSnapshot = (table: string): number =>
+      Number(snapshot.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n ?? 0);
+    const countLive = async (table: string): Promise<number> =>
+      Number(
+        ((await db.get(`SELECT COUNT(*) AS n FROM ${table}`)) as { n: number } | undefined)?.n ?? 0,
+      );
+    expect(countSnapshot("work_items")).toBe(await countLive("work_items"));
+    expect(countSnapshot("files")).toBe(await countLive("files"));
     const titles = snapshot.prepare("SELECT title FROM work_items ORDER BY title").all();
     expect(titles.some((r) => (r as { title: string }).title === "Backup-Probe 1")).toBe(true);
     snapshot.close();

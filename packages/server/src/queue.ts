@@ -27,13 +27,12 @@ export class QueueService {
     this.#maxConcurrent = maxConcurrent;
   }
 
-  enqueueRun(itemId: string, userId: string | null): string | { error: string } {
+  async enqueueRun(itemId: string, userId: string | null): Promise<string | { error: string }> {
     const jobId = `job_${uuid()}`;
-    this.#db.sqlite
-      .prepare(
-        "INSERT INTO queue_jobs (id, kind, payload_json, status, created_at) VALUES (?, 'run', ?, 'queued', ?)",
-      )
-      .run(jobId, JSON.stringify({ itemId, userId }), now());
+    await this.#db.run(
+      "INSERT INTO queue_jobs (id, kind, payload_json, status, created_at) VALUES (?, 'run', ?, 'queued', ?)",
+      [jobId, JSON.stringify({ itemId, userId }), now()],
+    );
     return jobId;
   }
 
@@ -53,15 +52,14 @@ export class QueueService {
       // Share the global run budget with directly started runs: never claim a
       // job when the cap is already reached (the job stays queued).
       if (this.#runs.activeRunIds().length >= this.#maxConcurrent) return;
-      const job = this.#db.sqlite
-        .prepare(
-          "SELECT id, payload_json FROM queue_jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1",
-        )
-        .get() as { id: string; payload_json: string } | undefined;
+      const job = (await this.#db.get(
+        "SELECT id, payload_json FROM queue_jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1",
+      )) as { id: string; payload_json: string } | undefined;
       if (!job) return;
-      this.#db.sqlite
-        .prepare("UPDATE queue_jobs SET status = 'running', started_at = ? WHERE id = ?")
-        .run(now(), job.id);
+      await this.#db.run("UPDATE queue_jobs SET status = 'running', started_at = ? WHERE id = ?", [
+        now(),
+        job.id,
+      ]);
       this.#active++;
       void this.runJob(
         job.id,
@@ -77,28 +75,38 @@ export class QueueService {
       const started = await this.#runs.startRun(payload.itemId, payload.userId);
       if (typeof started !== "string") throw new Error(started.error);
       await this.#runs.runCompletion(started);
-      this.#db.sqlite
-        .prepare("UPDATE queue_jobs SET status = 'done', finished_at = ? WHERE id = ?")
-        .run(now(), jobId);
+      await this.#db.run("UPDATE queue_jobs SET status = 'done', finished_at = ? WHERE id = ?", [
+        now(),
+        jobId,
+      ]);
     } catch (error) {
-      this.#db.sqlite
-        .prepare("UPDATE queue_jobs SET status = 'failed', finished_at = ?, error = ? WHERE id = ?")
-        .run(now(), error instanceof Error ? error.message : String(error), jobId);
+      await this.#db.run(
+        "UPDATE queue_jobs SET status = 'failed', finished_at = ?, error = ? WHERE id = ?",
+        [now(), error instanceof Error ? error.message : String(error), jobId],
+      );
     }
   }
 
-  jobs(limit = 100): Array<{
-    id: string;
-    kind: string;
-    status: string;
-    created_at: string;
-    finished_at: string | null;
-    error: string | null;
-  }> {
-    return this.#db.sqlite
-      .prepare(
-        "SELECT id, kind, status, created_at, finished_at, error FROM queue_jobs ORDER BY created_at DESC LIMIT ?",
-      )
-      .all(limit) as never;
+  async jobs(limit = 100): Promise<
+    Array<{
+      id: string;
+      kind: string;
+      status: string;
+      created_at: string;
+      finished_at: string | null;
+      error: string | null;
+    }>
+  > {
+    return (await this.#db.all(
+      "SELECT id, kind, status, created_at, finished_at, error FROM queue_jobs ORDER BY created_at DESC LIMIT ?",
+      [limit],
+    )) as Array<{
+      id: string;
+      kind: string;
+      status: string;
+      created_at: string;
+      finished_at: string | null;
+      error: string | null;
+    }>;
   }
 }

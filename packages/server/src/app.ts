@@ -24,7 +24,7 @@ function registerAuthHook(app: FastifyInstance, services: AppServices): void {
   app.addHook("onRequest", async (request: AuthedRequest, reply) => {
     if (!request.url.startsWith("/api/")) return;
     const sessionId = request.cookies.cch_session;
-    const user = services.auth.authenticateRequest(sessionId, request.headers.authorization);
+    const user = await services.auth.authenticateRequest(sessionId, request.headers.authorization);
     request.user = user ?? undefined;
     request.sessionId = sessionId;
     const isApi = request.headers.authorization?.startsWith("Bearer ");

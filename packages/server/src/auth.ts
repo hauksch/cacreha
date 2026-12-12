@@ -84,14 +84,21 @@ export class AuthService {
     const row = (await this.#db.get(
       "SELECT id, name, role, password_hash, disabled FROM users WHERE name = ? AND password_hash IS NOT NULL",
       [name],
-    )) as { id: string; name: string; role: Role; password_hash: string; disabled: number } | undefined;
+    )) as
+      | { id: string; name: string; role: Role; password_hash: string; disabled: number }
+      | undefined;
     if (!row || row.disabled) return null;
     if (!verifyPassword(password, row.password_hash)) return null;
     const sessionId = id("ses");
     const now = Date.now();
     await this.#db.run(
       "INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-      [sessionId, row.id, new Date(now).toISOString(), new Date(now + SESSION_TTL_MS).toISOString()],
+      [
+        sessionId,
+        row.id,
+        new Date(now).toISOString(),
+        new Date(now + SESSION_TTL_MS).toISOString(),
+      ],
     );
     return { user: { id: row.id, name: row.name, role: row.role }, sessionId };
   }
@@ -115,7 +122,9 @@ export class AuthService {
       `SELECT u.id, u.name, u.role, u.disabled, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
       [cookieSessionId],
-    )) as { id: string; name: string; role: Role; disabled: number; expires_at: string } | undefined;
+    )) as
+      | { id: string; name: string; role: Role; disabled: number; expires_at: string }
+      | undefined;
     if (!row || row.disabled) return null;
     if (new Date(row.expires_at).getTime() < Date.now()) {
       await this.#db.run("DELETE FROM sessions WHERE id = ?", [cookieSessionId]);
@@ -136,9 +145,9 @@ export class AuthService {
   }
 
   async userById(userId: string): Promise<User | undefined> {
-    const row = (await this.#db.get("SELECT id, name, role FROM users WHERE id = ?", [
-      userId,
-    ])) as { id: string; name: string; role: Role } | undefined;
+    const row = (await this.#db.get("SELECT id, name, role FROM users WHERE id = ?", [userId])) as
+      | { id: string; name: string; role: Role }
+      | undefined;
     return row ? { id: row.id, name: row.name, role: row.role } : undefined;
   }
 
@@ -154,7 +163,7 @@ export class AuthService {
     }>
   > {
     const rows = (await this.#db.all(
-      "SELECT id, name, role, disabled, password_hash IS NOT NULL AS has_password, api_key_hash IS NOT NULL AS has_api_key, created_at FROM users ORDER BY created_at, name",
+      "SELECT id, name, role, disabled, CASE WHEN password_hash IS NOT NULL THEN 1 ELSE 0 END AS has_password, CASE WHEN api_key_hash IS NOT NULL THEN 1 ELSE 0 END AS has_api_key, created_at FROM users ORDER BY created_at, name",
     )) as Array<{
       id: string;
       name: string;

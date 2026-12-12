@@ -62,7 +62,7 @@ export function registerAuthRoutes(
         .code(429)
         .send({ error: "zu viele fehlgeschlagene Anmeldungen — später erneut" });
     }
-    const result = services.auth.authenticatePassword(name, password);
+    const result = await services.auth.authenticatePassword(name, password);
     if (!result) {
       recordLoginFailure(request);
       return reply.code(401).send({ error: "invalid credentials" });
@@ -79,7 +79,7 @@ export function registerAuthRoutes(
   });
 
   app.post("/api/v1/auth/logout", { preHandler: guards.requireUser() }, async (request, reply) => {
-    if (request.sessionId) services.auth.destroySession(request.sessionId);
+    if (request.sessionId) await services.auth.destroySession(request.sessionId);
     reply.clearCookie("cch_session", { path: "/" });
     return { ok: true };
   });

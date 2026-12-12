@@ -138,16 +138,15 @@ export class ReportingService {
     this.#db = db;
   }
 
-  #runRows(where: string, params: string[]): RunRow[] {
-    return this.#db.sqlite
-      .prepare(
-        `SELECT r.id, r.work_item_id, r.variant_key, r.model, r.status, r.started_at, r.finished_at, r.usage_json, r.turns,
-                w.status AS item_status
-         FROM agent_runs r LEFT JOIN work_items w ON w.id = r.work_item_id
-         ${where}
-         ORDER BY r.started_at`,
-      )
-      .all(...params) as unknown as RunRow[];
+  async #runRows(where: string, params: string[]): Promise<RunRow[]> {
+    return (await this.#db.all(
+      `SELECT r.id, r.work_item_id, r.variant_key, r.model, r.status, r.started_at, r.finished_at, r.usage_json, r.turns,
+              w.status AS item_status
+       FROM agent_runs r LEFT JOIN work_items w ON w.id = r.work_item_id
+       ${where}
+       ORDER BY r.started_at`,
+      params,
+    )) as unknown as RunRow[];
   }
 
   #variantReport(
@@ -208,10 +207,11 @@ export class ReportingService {
     };
   }
 
-  experimentReport(experimentId: string): ExperimentReport | undefined {
-    const experimentRow = this.#db.sqlite
-      .prepare("SELECT definition_json FROM experiments WHERE id = ?")
-      .get(experimentId) as { definition_json: string } | undefined;
+  async experimentReport(experimentId: string): Promise<ExperimentReport | undefined> {
+    const experimentRow = (await this.#db.get(
+      "SELECT definition_json FROM experiments WHERE id = ?",
+      [experimentId],
+    )) as { definition_json: string } | undefined;
     if (!experimentRow) return undefined;
     const definition = JSON.parse(experimentRow.definition_json) as {
       name?: string;
@@ -219,26 +219,22 @@ export class ReportingService {
       variants?: Array<{ key: string }>;
     };
 
-    const rows = this.#runRows("WHERE r.experiment_id = ? AND r.status != 'running'", [
+    const rows = await this.#runRows("WHERE r.experiment_id = ? AND r.status != 'running'", [
       experimentId,
     ]);
 
     const askCounts = new Map<string, number>();
-    for (const row of this.#db.sqlite
-      .prepare(
-        "SELECT run_id, COUNT(*) AS n FROM messages WHERE kind = 'question' AND run_id IS NOT NULL GROUP BY run_id",
-      )
-      .all() as Array<{ run_id: string; n: number }>) {
+    for (const row of (await this.#db.all(
+      "SELECT run_id, COUNT(*) AS n FROM messages WHERE kind = 'question' AND run_id IS NOT NULL GROUP BY run_id",
+    )) as Array<{ run_id: string; n: number }>) {
       askCounts.set(row.run_id, row.n);
     }
 
     const rejectionCounts = new Map<string, number>();
     const violationsByRun = new Map<string, Record<string, number>>();
-    const submissions = this.#db.sqlite
-      .prepare(
-        "SELECT run_id, rule_json, accepted FROM iff_submissions WHERE accepted = 0 AND run_id IS NOT NULL",
-      )
-      .all() as Array<{ run_id: string; rule_json: string }>;
+    const submissions = (await this.#db.all(
+      "SELECT run_id, rule_json, accepted FROM iff_submissions WHERE accepted = 0 AND run_id IS NOT NULL",
+    )) as Array<{ run_id: string; rule_json: string }>;
     for (const sub of submissions) {
       rejectionCounts.set(sub.run_id, (rejectionCounts.get(sub.run_id) ?? 0) + 1);
       try {
@@ -254,13 +250,12 @@ export class ReportingService {
     }
 
     const toolStats = new Map<string, Map<string, { calls: number; ms: number; errors: number }>>();
-    const toolRows = this.#db.sqlite
-      .prepare(
-        `SELECT r.variant_key AS vk, t.tool, COUNT(*) AS calls, AVG(t.duration_ms) AS avg_ms, SUM(t.is_error) AS errors
-         FROM tool_calls t JOIN agent_runs r ON r.id = t.run_id
-         WHERE r.experiment_id = ? GROUP BY r.variant_key, t.tool`,
-      )
-      .all(experimentId) as Array<{
+    const toolRows = (await this.#db.all(
+      `SELECT r.variant_key AS vk, t.tool, COUNT(*) AS calls, AVG(t.duration_ms) AS avg_ms, SUM(t.is_error) AS errors
+       FROM tool_calls t JOIN agent_runs r ON r.id = t.run_id
+       WHERE r.experiment_id = ? GROUP BY r.variant_key, t.tool`,
+      [experimentId],
+    )) as Array<{
       vk: string | null;
       tool: string;
       calls: number;
@@ -326,9 +321,9 @@ export class ReportingService {
     };
   }
 
-  overview(days: number): OverviewReport {
+  async overview(days: number): Promise<OverviewReport> {
     const since = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
-    const rows = this.#runRows("WHERE r.status != 'running' AND r.started_at >= ?", [since]);
+    const rows = await this.#runRows("WHERE r.status != 'running' AND r.started_at >= ?", [since]);
 
     const daily = new Map<
       string,

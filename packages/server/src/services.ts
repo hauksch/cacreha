@@ -70,17 +70,23 @@ export interface AppBootstrap {
  * Single construction point for the service graph — used by the production
  * entrypoint, the demo entrypoint and tests alike.
  */
-export function createAppServices(
+export async function createAppServices(
   config: ServerConfig,
   opts: CreateAppServicesOptions,
-): AppBootstrap {
-  const db = new Db(config.dataDir);
+): Promise<AppBootstrap> {
+  const db = new Db(config.dataDir, {
+    driver: config.dbDriver,
+    databaseUrl: config.databaseUrl,
+  });
+  await db.ready();
   // Detected before ConfigService construction (it seeds event_codes into the
   // config table) — this is what gates the first-boot bootstrap file.
-  const freshDatabase = isFreshDatabase(db);
+  const freshDatabase = await isFreshDatabase(db);
   const store = new FileStore(config.dataDir, db);
   const configService = new ConfigService(db);
+  await configService.init();
   const auth = new AuthService(db);
+  await auth.init();
   const items = new ItemService(db, store);
   const ws = new WsHub();
   const clients = new ClientService(db);
@@ -100,7 +106,9 @@ export function createAppServices(
 
   const transcription: TranscribeClient =
     opts.transcription ??
-    createTranscriptionClient({ getSettings: () => configService.getTranscription() });
+    createTranscriptionClient({
+      getSettings: async () => await configService.getTranscription(),
+    });
 
   const runs = new RunService(db, items, configService, broadcaster, opts.runExecutor, {
     ocr,

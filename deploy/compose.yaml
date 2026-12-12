@@ -1,0 +1,57 @@
+# casecreationharness production stack: PostgreSQL + app + nginx.
+# Works with `podman compose up` (if a compose provider is installed) or
+# `podman-compose up`; a plain-podman fallback lives in podman-run.sh.
+#
+# Configuration via deploy/.env (copied from .env.example):
+#   POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+#   CCH_ADMIN_PASSWORD (first boot) or mount a bootstrap.json
+#   CCH_OCR_LANGS, CCH_RETENTION_DAYS, ...
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-cch}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cch} -d ${POSTGRES_DB:-cch}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ..
+      dockerfile: Containerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CCH_DB_DRIVER: postgres
+      CCH_DATABASE_URL: postgres://${POSTGRES_USER:-cch}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cch}
+      CCH_ADMIN_PASSWORD: ${CCH_ADMIN_PASSWORD:-}
+      CCH_HOST: 0.0.0.0
+      CCH_RETENTION_DAYS: ${CCH_RETENTION_DAYS:-14}
+      CCH_OCR_LANGS: ${CCH_OCR_LANGS:-deu+eng}
+      CCH_COOKIE_SECURE: ${CCH_COOKIE_SECURE:-0}
+    volumes:
+      - appdata:/data
+    restart: unless-stopped
+
+  nginx:
+    image: docker.io/library/nginx:1.27-alpine
+    ports:
+      - "${CCH_HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  appdata:

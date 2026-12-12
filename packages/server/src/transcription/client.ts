@@ -16,7 +16,7 @@ const DEFAULT_BASE_URL: Record<TranscriptionSettings["apiStyle"], string> = {
 };
 
 export interface TranscriptionDeps {
-  getSettings: () => TranscriptionSettings;
+  getSettings: () => Promise<TranscriptionSettings>;
   /** Env lookup, injectable for tests. */
   getEnv?: (name: string) => string | undefined;
 }
@@ -25,7 +25,7 @@ export interface TranscriptionDeps {
 async function availability(
   deps: TranscriptionDeps,
 ): Promise<{ available: true; model: string } | { available: false; reason: string }> {
-  const s = deps.getSettings();
+  const s = await deps.getSettings();
   if (!s.model)
     return { available: false, reason: "kein Modell konfiguriert (Verwaltung → Einstellungen)" };
   if (!s.apiKeyEnv)
@@ -91,7 +91,7 @@ export function createTranscriptionClient(deps: TranscriptionDeps): TranscribeCl
     },
 
     async transcribe({ image, mimeType, prompt }) {
-      const s = deps.getSettings();
+      const s = await deps.getSettings();
       const ready = await availability(deps);
       if (!ready.available) throw new Error(`KI-Transkription nicht verfügbar: ${ready.reason}`);
       const apiKey = env(s.apiKeyEnv)!;

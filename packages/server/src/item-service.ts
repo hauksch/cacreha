@@ -99,21 +99,22 @@ export class ItemService {
     this.#store = store;
   }
 
-  #touch(itemId: string, fields: Record<string, string | null>): void {
+  async #touch(itemId: string, fields: Record<string, string | null>): Promise<void> {
     const sets = Object.keys(fields)
       .map((k) => `${k} = ?`)
       .join(", ");
-    this.#db.sqlite
-      .prepare(`UPDATE work_items SET ${sets}, updated_at = ? WHERE id = ?`)
-      .run(...Object.values(fields), now(), itemId);
+    await this.#db.run(`UPDATE work_items SET ${sets}, updated_at = ? WHERE id = ?`, [
+      ...Object.values(fields),
+      now(),
+      itemId,
+    ]);
   }
 
-  audit(actorId: string, action: string, target: string, detail = ""): void {
-    this.#db.sqlite
-      .prepare(
-        "INSERT INTO audit_log (actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(actorId, action, target, detail, now());
+  async audit(actorId: string, action: string, target: string, detail = ""): Promise<void> {
+    await this.#db.run(
+      "INSERT INTO audit_log (actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+      [actorId, action, target, detail, now()],
+    );
   }
 
   /**
@@ -122,7 +123,7 @@ export class ItemService {
    */
   async #persistBundle(itemId: string, bundle: StBundle, status: ItemStatus): Promise<void> {
     for (const doc of bundle.docs) {
-      this.#store.addFile({
+      await this.#store.addFile({
         itemId,
         filename: doc.filename,
         mime: mimeFor(doc.type, doc.raw),
@@ -134,11 +135,9 @@ export class ItemService {
     }
     const metadataSet = buildMetadataSet(bundle);
     const attachmentTypes = [...new Set(bundle.manifest.map((m) => m.type))];
-    this.#db.sqlite
-      .prepare(
-        "UPDATE work_items SET metadata = ?, attachment_types = ?, status = ?, updated_at = ? WHERE id = ?",
-      )
-      .run(
+    await this.#db.run(
+      "UPDATE work_items SET metadata = ?, attachment_types = ?, status = ?, updated_at = ? WHERE id = ?",
+      [
         JSON.stringify({ bundle, metadataSet, report: bundle.report } satisfies {
           bundle: StBundle;
           metadataSet: string;
@@ -148,7 +147,8 @@ export class ItemService {
         status,
         now(),
         itemId,
-      );
+      ],
+    );
   }
 
   /**
@@ -156,12 +156,12 @@ export class ItemService {
    * a letter sequence (A, B, …, Z, AA, …) so same-second uploads still sort
    * alphabetically.
    */
-  generateUploadTitle(now: Date = new Date()): string {
+  async generateUploadTitle(now: Date = new Date()): Promise<string> {
     const pad = (n: number, w = 2) => String(n).padStart(w, "0");
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    const row = this.#db.sqlite
-      .prepare("SELECT COUNT(*) AS n FROM work_items WHERE title LIKE ?")
-      .get(`${stamp}%`) as { n: number };
+    const row = (await this.#db.get("SELECT COUNT(*) AS n FROM work_items WHERE title LIKE ?", [
+      `${stamp}%`,
+    ])) as { n: number };
     return `${stamp}_${toLetters(Number(row.n) + 1)}`;
   }
 
@@ -175,12 +175,10 @@ export class ItemService {
     clientHint?: string | null;
   }): Promise<WorkItem> {
     const itemId = `item_${uuid()}`;
-    this.#db.sqlite
-      .prepare(
-        `INSERT INTO work_items (id, title, status, assigned_user_id, source, created_by, created_at, updated_at, metadata, attachment_types)
-         VALUES (?, ?, 'new', ?, ?, ?, ?, ?, '{}', '[]')`,
-      )
-      .run(
+    await this.#db.run(
+      `INSERT INTO work_items (id, title, status, assigned_user_id, source, created_by, created_at, updated_at, metadata, attachment_types)
+       VALUES (?, ?, 'new', ?, ?, ?, ?, ?, '{}', '[]')`,
+      [
         itemId,
         input.title,
         input.autoAssignUserId ?? null,
@@ -188,7 +186,8 @@ export class ItemService {
         input.createdBy,
         now(),
         now(),
-      );
+      ],
+    );
 
     // Only the extracted document tree is stored. The root doc carries the
     // original filename and bytes, so separate 'source' rows would duplicate
@@ -196,13 +195,13 @@ export class ItemService {
     const bundle: StBundle = await ingestFiles(input.sources);
     await this.#persistBundle(itemId, bundle, bundle.docs.length > 0 ? "preparsed" : "new");
 
-    this.audit(
+    await this.audit(
       input.createdBy,
       "item.create",
       itemId,
       `source=${input.source} docs=${bundle.docs.length}`,
     );
-    return this.getItem(itemId)!;
+    return (await this.getItem(itemId))!;
   }
 
   /**
@@ -216,14 +215,14 @@ export class ItemService {
     sources: SourceFile[],
     actorId: string,
   ): Promise<{ ok: boolean; reason?: string; added?: number }> {
-    const item = this.getItem(itemId);
+    const item = await this.getItem(itemId);
     if (!item) return { ok: false, reason: "not found" };
     if (item.status === "exported") return { ok: false, reason: "exportiert" };
     if (item.status === "running" || item.status === "queued") {
       return { ok: false, reason: "läuft — Dateien anhängen ist während eines Laufs gesperrt" };
     }
 
-    const existing = this.ingestData(itemId)?.bundle ?? {
+    const existing = (await this.ingestData(itemId))?.bundle ?? {
       docs: [],
       manifest: [],
       report: { status: "ok" as const, docCount: 0, warnings: [], errors: [] },
@@ -261,22 +260,22 @@ export class ItemService {
 
     await this.#persistBundle(itemId, merged, "preparsed");
 
-    this.audit(actorId, "item.files-append", itemId, `${fresh.docs.length} docs`);
+    await this.audit(actorId, "item.files-append", itemId, `${fresh.docs.length} docs`);
     return { ok: true, added: fresh.docs.length };
   }
 
-  getItem(itemId: string): WorkItem | undefined {
-    const row = this.#db.sqlite.prepare("SELECT * FROM work_items WHERE id = ?").get(itemId) as
+  async getItem(itemId: string): Promise<WorkItem | undefined> {
+    const row = (await this.#db.get("SELECT * FROM work_items WHERE id = ?", [itemId])) as
       | (Omit<WorkItem, "attachment_types"> & { attachment_types: string })
       | undefined;
     if (!row) return undefined;
     return { ...row, attachment_types: JSON.parse(row.attachment_types ?? "[]") as string[] };
   }
 
-  ingestData(itemId: string): { bundle: StBundle; metadataSet: string } | undefined {
-    const row = this.#db.sqlite
-      .prepare("SELECT metadata FROM work_items WHERE id = ?")
-      .get(itemId) as { metadata: string } | undefined;
+  async ingestData(itemId: string): Promise<{ bundle: StBundle; metadataSet: string } | undefined> {
+    const row = (await this.#db.get("SELECT metadata FROM work_items WHERE id = ?", [itemId])) as
+      | { metadata: string }
+      | undefined;
     if (!row) return undefined;
     const parsed = JSON.parse(row.metadata) as { bundle?: StBundle; metadataSet?: string };
     if (!parsed.bundle) return undefined;
@@ -296,24 +295,23 @@ export class ItemService {
     return { bundle: parsed.bundle, metadataSet: parsed.metadataSet ?? "" };
   }
 
-  setStatus(itemId: string, status: ItemStatus): void {
+  async setStatus(itemId: string, status: ItemStatus): Promise<void> {
     const completed =
       status === "exported" || status === "failed" || status === "cancelled" ? now() : null;
-    this.#db.sqlite
-      .prepare(
-        "UPDATE work_items SET status = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ?",
-      )
-      .run(status, now(), completed, itemId);
+    await this.#db.run(
+      "UPDATE work_items SET status = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ?",
+      [status, now(), completed, itemId],
+    );
   }
 
-  renameItem(itemId: string, title: string, actorId: string): void {
-    this.#touch(itemId, { title });
-    this.audit(actorId, "item.rename", itemId, title);
+  async renameItem(itemId: string, title: string, actorId: string): Promise<void> {
+    await this.#touch(itemId, { title });
+    await this.audit(actorId, "item.rename", itemId, title);
   }
 
-  listItems(
+  async listItems(
     filter: { status?: string; assignee?: string; viewer?: { id: string; role: string } } = {},
-  ): WorkItem[] {
+  ): Promise<WorkItem[]> {
     const clauses: string[] = [];
     const params: string[] = [];
     if (filter.status) {
@@ -331,78 +329,96 @@ export class ItemService {
       params.push(filter.viewer.id);
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-    const rows = this.#db.sqlite
-      .prepare(`SELECT * FROM work_items ${where} ORDER BY created_at DESC LIMIT 500`)
-      .all(...params) as Array<Omit<WorkItem, "attachment_types"> & { attachment_types: string }>;
+    const rows = (await this.#db.all(
+      `SELECT * FROM work_items ${where} ORDER BY created_at DESC LIMIT 500`,
+      params,
+    )) as Array<Omit<WorkItem, "attachment_types"> & { attachment_types: string }>;
     return rows.map((row) => ({
       ...row,
       attachment_types: JSON.parse(row.attachment_types ?? "[]") as string[],
     }));
   }
 
-  assign(itemId: string, actorId: string, userId: string | null): void {
-    this.#db.sqlite
-      .prepare("UPDATE work_items SET assigned_user_id = ?, updated_at = ? WHERE id = ?")
-      .run(userId, now(), itemId);
-    this.audit(actorId, userId === null ? "item.unassign" : "item.assign", itemId, userId ?? "");
+  async assign(itemId: string, actorId: string, userId: string | null): Promise<void> {
+    await this.#db.run("UPDATE work_items SET assigned_user_id = ?, updated_at = ? WHERE id = ?", [
+      userId,
+      now(),
+      itemId,
+    ]);
+    await this.audit(
+      actorId,
+      userId === null ? "item.unassign" : "item.assign",
+      itemId,
+      userId ?? "",
+    );
   }
 
   /** Deletion is restricted to unassigned items and requires confirmation. */
-  deleteItem(itemId: string, actorId: string, confirm: boolean): { ok: boolean; reason?: string } {
-    const item = this.getItem(itemId);
+  async deleteItem(
+    itemId: string,
+    actorId: string,
+    confirm: boolean,
+  ): Promise<{ ok: boolean; reason?: string }> {
+    const item = await this.getItem(itemId);
     if (!item) return { ok: false, reason: "not found" };
     if (item.assigned_user_id !== null)
       return { ok: false, reason: "item is assigned; unassign first" };
     if (!confirm) return { ok: false, reason: "confirmation required" };
     this.#store.purgeItem(itemId);
-    this.#db.sqlite.prepare("DELETE FROM files WHERE work_item_id = ?").run(itemId);
-    this.#db.sqlite.prepare("DELETE FROM messages WHERE work_item_id = ?").run(itemId);
-    this.#db.sqlite.prepare("DELETE FROM iff_submissions WHERE work_item_id = ?").run(itemId);
+    await this.#db.run("DELETE FROM files WHERE work_item_id = ?", [itemId]);
+    await this.#db.run("DELETE FROM messages WHERE work_item_id = ?", [itemId]);
+    await this.#db.run("DELETE FROM iff_submissions WHERE work_item_id = ?", [itemId]);
     // tool_calls reference agent_runs — with foreign_keys = ON they must go first.
-    this.#db.sqlite
-      .prepare(
-        "DELETE FROM tool_calls WHERE run_id IN (SELECT id FROM agent_runs WHERE work_item_id = ?)",
-      )
-      .run(itemId);
-    this.#db.sqlite.prepare("DELETE FROM agent_runs WHERE work_item_id = ?").run(itemId);
-    this.#db.sqlite.prepare("DELETE FROM work_items WHERE id = ?").run(itemId);
+    await this.#db.run(
+      "DELETE FROM tool_calls WHERE run_id IN (SELECT id FROM agent_runs WHERE work_item_id = ?)",
+      [itemId],
+    );
+    await this.#db.run("DELETE FROM agent_runs WHERE work_item_id = ?", [itemId]);
+    await this.#db.run("DELETE FROM work_items WHERE id = ?", [itemId]);
     // Erasure must also reach the OCR cache (content-hash keyed, item-
     // independent) — recognized page text of now-deleted files dies here.
-    purgeOrphanOcrCache(this.#db);
+    await purgeOrphanOcrCache(this.#db);
     // The audit fact (who deleted which item when) stays; the title must not
     // be copied into a record that is kept forever.
-    this.audit(actorId, "item.delete", itemId, "");
+    await this.audit(actorId, "item.delete", itemId, "");
     return { ok: true };
   }
 
-  addMessage(
+  async addMessage(
     itemId: string,
     runId: string | null,
     role: string,
     content: string,
     kind = "text",
-  ): string {
+  ): Promise<string> {
     const messageId = `msg_${uuid()}`;
-    this.#db.sqlite
-      .prepare(
-        "INSERT INTO messages (id, work_item_id, run_id, role, kind, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      )
-      .run(messageId, itemId, runId, role, kind, content, now());
+    await this.#db.run(
+      "INSERT INTO messages (id, work_item_id, run_id, role, kind, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [messageId, itemId, runId, role, kind, content, now()],
+    );
     return messageId;
   }
 
-  messagesFor(itemId: string): Array<{
-    id: string;
-    role: string;
-    kind: string;
-    content: string;
-    created_at: string;
-    run_id: string | null;
-  }> {
-    return this.#db.sqlite
-      .prepare(
-        "SELECT id, role, kind, content, created_at, run_id FROM messages WHERE work_item_id = ? ORDER BY created_at, rowid",
-      )
-      .all(itemId) as never;
+  async messagesFor(itemId: string): Promise<
+    Array<{
+      id: string;
+      role: string;
+      kind: string;
+      content: string;
+      created_at: string;
+      run_id: string | null;
+    }>
+  > {
+    return (await this.#db.all(
+      "SELECT id, role, kind, content, created_at, run_id FROM messages WHERE work_item_id = ? ORDER BY created_at, rowid",
+      [itemId],
+    )) as Array<{
+      id: string;
+      role: string;
+      kind: string;
+      content: string;
+      created_at: string;
+      run_id: string | null;
+    }>;
   }
 }

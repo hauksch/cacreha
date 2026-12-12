@@ -18,7 +18,9 @@ export function registerReportingRoutes(app: FastifyInstance, ctx: RouteContext)
     "/api/v1/reporting/experiments/:id/report",
     { preHandler: guards.requireUser("teamleader") },
     async (request, reply) => {
-      const report = services.reporting.experimentReport((request.params as { id: string }).id);
+      const report = await services.reporting.experimentReport(
+        (request.params as { id: string }).id,
+      );
       if (!report) return reply.code(404).send({ error: "experiment not found" });
       return report;
     },
