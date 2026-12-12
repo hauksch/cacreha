@@ -40,6 +40,7 @@ export const DEFAULT_TRANSCRIBE_PROMPT =
 /**
  * Deployment configuration (event codes, AI settings, retention). Stored in
  * the config table as JSON; admin-editable at runtime with env fallbacks.
+ * Post-construction init() seeds the default event-code table once.
  */
 export class ConfigService {
   readonly #db: Db;
@@ -55,33 +56,36 @@ export class ConfigService {
   ) {
     this.#db = db;
     this.#aiFallback = aiFallback;
-    if (this.getConfig("event_codes") === undefined) {
-      this.setEventCodes(defaultEventCodeTable.entries);
+  }
+
+  async init(): Promise<void> {
+    if ((await this.getConfig("event_codes")) === undefined) {
+      await this.setEventCodes(defaultEventCodeTable.entries);
     }
   }
 
-  setEventCodes(entries: EventCodeEntry[]): void {
-    this.setConfig("event_codes", entries);
+  async setEventCodes(entries: EventCodeEntry[]): Promise<void> {
+    await this.setConfig("event_codes", entries);
   }
 
-  getEventCodes(): EventCodeTable {
+  async getEventCodes(): Promise<EventCodeTable> {
     const entries =
-      (this.getConfig("event_codes") as EventCodeEntry[] | undefined) ??
+      ((await this.getConfig("event_codes")) as EventCodeEntry[] | undefined) ??
       defaultEventCodeTable.entries;
     return new EventCodeTable(entries);
   }
 
-  getRetentionDays(fallback: number): number {
-    const stored = this.getConfig("retention_days");
+  async getRetentionDays(fallback: number): Promise<number> {
+    const stored = await this.getConfig("retention_days");
     return stored === undefined ? fallback : Number(stored);
   }
 
-  setRetentionDays(days: number): void {
-    this.setConfig("retention_days", days);
+  async setRetentionDays(days: number): Promise<void> {
+    await this.setConfig("retention_days", days);
   }
 
-  getAiSettings(): AiSettings {
-    const stored = (this.getConfig("ai_settings") ?? {}) as Partial<AiSettings>;
+  async getAiSettings(): Promise<AiSettings> {
+    const stored = ((await this.getConfig("ai_settings")) ?? {}) as Partial<AiSettings>;
     return {
       provider: stored.provider ?? this.#aiFallback.provider,
       model: stored.model ?? this.#aiFallback.model,
@@ -90,20 +94,24 @@ export class ConfigService {
     };
   }
 
-  setAiSettings(patch: Partial<AiSettings>): AiSettings {
-    const current = this.getAiSettings();
+  async setAiSettings(patch: Partial<AiSettings>): Promise<AiSettings> {
+    const current = await this.getAiSettings();
     const next: AiSettings = {
       provider: patch.provider ?? current.provider,
       model: patch.model ?? current.model,
       thinkingLevel: patch.thinkingLevel ?? current.thinkingLevel,
       baseUrls: patch.baseUrls ?? current.baseUrls,
     };
-    this.setConfig("ai_settings", next);
+    await this.setConfig("ai_settings", next);
     return next;
   }
 
-  getExportAdapter(): { script: string | null; xsd: string | null; name: string | null } {
-    const stored = this.getConfig("export_adapter") as
+  async getExportAdapter(): Promise<{
+    script: string | null;
+    xsd: string | null;
+    name: string | null;
+  }> {
+    const stored = (await this.getConfig("export_adapter")) as
       | { script?: string | null; xsd?: string | null; name?: string | null }
       | undefined;
     return {
@@ -113,41 +121,23 @@ export class ConfigService {
     };
   }
 
-  setExportAdapter(patch: {
+  async setExportAdapter(patch: {
     script?: string | null;
     xsd?: string | null;
     name?: string | null;
-  }): void {
-    const current = this.getExportAdapter();
-    this.setConfig("export_adapter", {
+  }): Promise<void> {
+    const current = await this.getExportAdapter();
+    await this.setConfig("export_adapter", {
       script: patch.script !== undefined ? patch.script : current.script,
       xsd: patch.xsd !== undefined ? patch.xsd : current.xsd,
       name: patch.name !== undefined ? patch.name : current.name,
     });
   }
 
-  /** Number pattern hints injected into the agent prompt (Verwaltung-editable). */
-  getNumberHints(): NumberHints {
-    const stored = this.getConfig("number_hints") as Partial<NumberHints> | undefined;
-    return {
-      casePattern: stored?.casePattern ?? "^\\d{2}\\d{5}111$",
-      clientPattern: stored?.clientPattern ?? "^111\\d{7}$",
-    };
-  }
-
-  setNumberHints(patch: Partial<NumberHints>): NumberHints {
-    const current = this.getNumberHints();
-    const next: NumberHints = {
-      casePattern: patch.casePattern ?? current.casePattern,
-      clientPattern: patch.clientPattern ?? current.clientPattern,
-    };
-    this.setConfig("number_hints", next);
-    return next;
-  }
-
   /** AI transcription endpoint (Verwaltung-editable; key stays in the env). */
-  getTranscription(): TranscriptionSettings {
-    const stored = (this.getConfig("transcription") ?? {}) as Partial<TranscriptionSettings>;
+  async getTranscription(): Promise<TranscriptionSettings> {
+    const stored = ((await this.getConfig("transcription")) ??
+      {}) as Partial<TranscriptionSettings>;
     return {
       apiStyle: stored.apiStyle === "anthropic" ? "anthropic" : "openai",
       model: stored.model ?? "",
@@ -158,8 +148,8 @@ export class ConfigService {
     };
   }
 
-  setTranscription(patch: Partial<TranscriptionSettings>): TranscriptionSettings {
-    const current = this.getTranscription();
+  async setTranscription(patch: Partial<TranscriptionSettings>): Promise<TranscriptionSettings> {
+    const current = await this.getTranscription();
     const next: TranscriptionSettings = {
       apiStyle: patch.apiStyle ?? current.apiStyle,
       model: patch.model ?? current.model,
@@ -168,39 +158,57 @@ export class ConfigService {
       promptDefault: patch.promptDefault ?? current.promptDefault,
       maxChars: patch.maxChars ?? current.maxChars,
     };
-    this.setConfig("transcription", next);
+    await this.setConfig("transcription", next);
     return next;
   }
 
   /** Extraction tool toggles (both on → the model chooses the path). */
-  getExtraction(): ExtractionSettings {
-    const stored = (this.getConfig("extraction") ?? {}) as Partial<ExtractionSettings>;
+  async getExtraction(): Promise<ExtractionSettings> {
+    const stored = ((await this.getConfig("extraction")) ?? {}) as Partial<ExtractionSettings>;
     return { ocr: stored.ocr ?? true, ai: stored.ai ?? false };
   }
 
-  setExtraction(patch: Partial<ExtractionSettings>): ExtractionSettings {
-    const current = this.getExtraction();
+  async setExtraction(patch: Partial<ExtractionSettings>): Promise<ExtractionSettings> {
+    const current = await this.getExtraction();
     const next: ExtractionSettings = {
       ocr: patch.ocr ?? current.ocr,
       ai: patch.ai ?? current.ai,
     };
-    this.setConfig("extraction", next);
+    await this.setConfig("extraction", next);
     return next;
   }
 
-  getConfig(key: string): unknown {
-    const row = this.#db.sqlite.prepare("SELECT value FROM config WHERE key = ?").get(key) as
+  /** Number pattern hints injected into the agent prompt (Verwaltung-editable). */
+  async getNumberHints(): Promise<NumberHints> {
+    const stored = (await this.getConfig("number_hints")) as Partial<NumberHints> | undefined;
+    return {
+      casePattern: stored?.casePattern ?? "^\\d{2}\\d{5}111$",
+      clientPattern: stored?.clientPattern ?? "^111\\d{7}$",
+    };
+  }
+
+  async setNumberHints(patch: Partial<NumberHints>): Promise<NumberHints> {
+    const current = await this.getNumberHints();
+    const next: NumberHints = {
+      casePattern: patch.casePattern ?? current.casePattern,
+      clientPattern: patch.clientPattern ?? current.clientPattern,
+    };
+    await this.setConfig("number_hints", next);
+    return next;
+  }
+
+  async getConfig(key: string): Promise<unknown> {
+    const row = (await this.#db.get("SELECT value FROM config WHERE key = ?", [key])) as
       | { value: string }
       | undefined;
     return row ? (JSON.parse(row.value) as unknown) : undefined;
   }
 
-  setConfig(key: string, value: unknown): void {
-    this.#db.sqlite
-      .prepare(
-        `INSERT INTO config (key, value, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run(key, JSON.stringify(value), new Date().toISOString());
+  async setConfig(key: string, value: unknown): Promise<void> {
+    await this.#db.run(
+      `INSERT INTO config (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [key, JSON.stringify(value), new Date().toISOString()],
+    );
   }
 }

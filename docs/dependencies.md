@@ -115,6 +115,14 @@ blind override; revisit when the glob/unzipper overrides get stale.
 - **Web bundle**: 433 kB JS — contains only react/react-dom/router + app code;
   none of the server-side heavy dependencies leak into it (verified by marker scan).
 
+## Postgres driver (2026-12)
+
+`pg` (node-postgres, MIT, no lifecycle scripts) entered as a production
+dependency of `@cch/server` for the postgres driver (docs/deployment.md).
+`@types/pg` is dev-only. The driver sits behind the async adapter in
+`packages/server/src/db.ts`; the whole server suite runs against a real
+PostgreSQL in CI (second job) and locally via `scripts/dev-postgres.sh`.
+
 ## Fixed in this pass
 
 - `@fastify/static` 8 → **11**: path traversal, route-guard bypass and non-canonical

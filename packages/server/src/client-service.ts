@@ -16,61 +16,57 @@ export class ClientService {
     this.#db = db;
   }
 
-  list(): ClientRecord[] {
-    return (
-      this.#db.sqlite
-        .prepare("SELECT id, clientno, name, settings FROM clients ORDER BY clientno")
-        .all() as Array<{
-        id: string;
-        clientno: string;
-        name: string;
-        settings: string;
-      }>
-    ).map((row) => ({
+  async list(): Promise<ClientRecord[]> {
+    const rows = (await this.#db.all(
+      "SELECT id, clientno, name, settings FROM clients ORDER BY clientno",
+    )) as Array<{ id: string; clientno: string; name: string; settings: string }>;
+    return rows.map((row) => ({
       ...row,
       settings: JSON.parse(row.settings || "{}") as Record<string, unknown>,
     }));
   }
 
-  create(input: {
+  async create(input: {
     clientno: string;
     name: string;
     settings?: Record<string, unknown>;
-  }): ClientRecord {
+  }): Promise<ClientRecord> {
     const id = `client_${randomUUID().replaceAll("-", "")}`;
-    this.#db.sqlite
-      .prepare("INSERT INTO clients (id, clientno, name, settings) VALUES (?, ?, ?, ?)")
-      .run(id, input.clientno, input.name, JSON.stringify(input.settings ?? {}));
-    return this.get(id)!;
+    await this.#db.run("INSERT INTO clients (id, clientno, name, settings) VALUES (?, ?, ?, ?)", [
+      id,
+      input.clientno,
+      input.name,
+      JSON.stringify(input.settings ?? {}),
+    ]);
+    return (await this.get(id))!;
   }
 
-  get(id: string): ClientRecord | undefined {
-    const row = this.#db.sqlite
-      .prepare("SELECT id, clientno, name, settings FROM clients WHERE id = ?")
-      .get(id) as { id: string; clientno: string; name: string; settings: string } | undefined;
+  async get(id: string): Promise<ClientRecord | undefined> {
+    const row = (await this.#db.get(
+      "SELECT id, clientno, name, settings FROM clients WHERE id = ?",
+      [id],
+    )) as { id: string; clientno: string; name: string; settings: string } | undefined;
     if (!row) return undefined;
     return { ...row, settings: JSON.parse(row.settings || "{}") as Record<string, unknown> };
   }
 
-  update(
+  async update(
     id: string,
     patch: { clientno?: string; name?: string; settings?: Record<string, unknown> },
-  ): ClientRecord | undefined {
-    const existing = this.get(id);
+  ): Promise<ClientRecord | undefined> {
+    const existing = await this.get(id);
     if (!existing) return undefined;
-    this.#db.sqlite
-      .prepare("UPDATE clients SET clientno = ?, name = ?, settings = ? WHERE id = ?")
-      .run(
-        patch.clientno ?? existing.clientno,
-        patch.name ?? existing.name,
-        JSON.stringify(patch.settings ?? existing.settings),
-        id,
-      );
+    await this.#db.run("UPDATE clients SET clientno = ?, name = ?, settings = ? WHERE id = ?", [
+      patch.clientno ?? existing.clientno,
+      patch.name ?? existing.name,
+      JSON.stringify(patch.settings ?? existing.settings),
+      id,
+    ]);
     return this.get(id);
   }
 
-  remove(id: string): boolean {
-    const result = this.#db.sqlite.prepare("DELETE FROM clients WHERE id = ?").run(id);
-    return Number(result.changes) > 0;
+  async remove(id: string): Promise<boolean> {
+    const result = await this.#db.run("DELETE FROM clients WHERE id = ?", [id]);
+    return result.changes > 0;
   }
 }

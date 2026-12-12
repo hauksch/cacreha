@@ -106,7 +106,7 @@ async function main(): Promise<void> {
     demoScripts = buildDemoScripts();
   }
 
-  const { services, queue } = createAppServices(config, {
+  const { services, queue } = await createAppServices(config, {
     runExecutor: runExecutor ?? {
       model: () => {
         throw new Error("demo mode: nur skriptierte Vorgänge ausführen");

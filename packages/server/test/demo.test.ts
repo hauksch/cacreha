@@ -10,6 +10,7 @@ import { buildDemoScripts } from "../src/demo/scripts.ts";
 import { DEMO_ACCOUNTS, seedDemo } from "../src/demo/seed.ts";
 import type { RunExecutor } from "../src/run-service.ts";
 import { createAppServices } from "../src/services.ts";
+import { ensurePgTestDatabase, pgDriverFields } from "./helpers-pg.ts";
 
 let app: FastifyInstance;
 let services: AppServices;
@@ -29,7 +30,7 @@ async function login(name: string, password: string): Promise<string> {
 async function waitForStatus(itemId: string, status: string, timeoutMs = 30_000): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const current = services.items.getItem(itemId)?.status;
+    const current = (await services.items.getItem(itemId))?.status;
     if (current === status) return current;
     if (Date.now() > deadline) return current ?? "(none)";
     await new Promise((r) => setTimeout(r, 200));
@@ -40,14 +41,16 @@ let dataDir: string;
 
 beforeEach(async () => {
   dataDir = mkdtempSync(path.join(tmpdir(), "cch-demo-test-"));
+  const databaseUrl = await ensurePgTestDatabase("cch_test_demo", { recreate: true });
   const config = {
     ...loadConfig({}),
     dataDir,
     demo: true,
     demoAutoAnswerMs: 400,
     webDistDir: undefined,
+    ...pgDriverFields(databaseUrl),
   };
-  const bootstrap = createAppServices(config, {
+  const bootstrap = await createAppServices(config, {
     runExecutor: {
       model: () => {
         throw new Error("demo only");
@@ -75,6 +78,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close();
+  await services.db.close();
   rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -141,18 +145,20 @@ describe("demo mode", () => {
     }
 
     // No script bleed: each item's accepted IFF matches its own scenario.
-    const bestandsfall = services.db.sqlite
-      .prepare("SELECT iff_json FROM iff_submissions WHERE work_item_id = ? AND accepted = 1")
-      .get(itemIds["bestandsfall"]!) as { iff_json: string };
+    const bestandsfall = (await services.db.get(
+      "SELECT iff_json FROM iff_submissions WHERE work_item_id = ? AND accepted = 1",
+      [itemIds["bestandsfall"]!],
+    )) as { iff_json: string };
     const bestandsfallIff = JSON.parse(bestandsfall.iff_json) as {
       cases: Array<{ existing_case_number: string | null; debtors: unknown[] }>;
     };
     expect(bestandsfallIff.cases[0]?.existing_case_number).toBe("202618774");
     expect(bestandsfallIff.cases[0]?.debtors).toHaveLength(0);
 
-    const sammelliste = services.db.sqlite
-      .prepare("SELECT iff_json FROM iff_submissions WHERE work_item_id = ? AND accepted = 1")
-      .get(itemIds["sammelliste-xlsx"]!) as { iff_json: string };
+    const sammelliste = (await services.db.get(
+      "SELECT iff_json FROM iff_submissions WHERE work_item_id = ? AND accepted = 1",
+      [itemIds["sammelliste-xlsx"]!],
+    )) as { iff_json: string };
     const sammellisteIff = JSON.parse(sammelliste.iff_json) as {
       cases: Array<{ debtors: Array<{ name: { name1: string } }> }>;
     };
@@ -169,11 +175,10 @@ describe("demo mode", () => {
       headers: { cookie: `cch_session=${cookie}`, ...csrf },
     });
     await waitForStatus(itemId, "awaiting_signoff");
-    const submissions = services.db.sqlite
-      .prepare(
-        "SELECT accepted FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at, rowid",
-      )
-      .all(itemId) as Array<{ accepted: number }>;
+    const submissions = (await services.db.all(
+      "SELECT accepted FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at, rowid",
+      [itemId],
+    )) as Array<{ accepted: number }>;
     expect(submissions.map((s) => s.accepted)).toEqual([0, 1]);
   }, 60_000);
 
@@ -186,9 +191,10 @@ describe("demo mode", () => {
       headers: { cookie: `cch_session=${cookie}`, ...csrf },
     });
     await waitForStatus(itemId, "awaiting_signoff");
-    const submission = services.db.sqlite
-      .prepare("SELECT iff_json FROM iff_submissions WHERE work_item_id = ? AND accepted = 1")
-      .get(itemId) as { iff_json: string };
+    const submission = (await services.db.get(
+      "SELECT iff_json FROM iff_submissions WHERE work_item_id = ? AND accepted = 1",
+      [itemId],
+    )) as { iff_json: string };
     const iff = JSON.parse(submission.iff_json) as { cases: unknown[] };
     expect(iff.cases).toHaveLength(3);
   }, 60_000);
@@ -208,7 +214,7 @@ describe("demo mode", () => {
   it("export includes the pre-seeded ready_for_export item after sign-off", async () => {
     const lea = await login("lea", "lea");
     // Sign off the awaiting_signoff item, then export everything ready.
-    const item = services.items.listItems({ status: "awaiting_signoff" })[0]!;
+    const item = (await services.items.listItems({ status: "awaiting_signoff" }))[0]!;
     const signoff = await app.inject({
       method: "POST",
       url: `/api/v1/items/${item.id}/signoff`,

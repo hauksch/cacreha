@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AppServices, buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { createAppServices } from "../src/services.ts";
+import { ensurePgTestDatabase, pgDriverFields } from "./helpers-pg.ts";
 
 let app: FastifyInstance;
 let services: AppServices;
@@ -29,8 +30,14 @@ let dataDir: string;
 
 beforeEach(async () => {
   dataDir = mkdtempSync(path.join(tmpdir(), "cch-admin-test-"));
-  const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
-  const bootstrap = createAppServices(config, {
+  const databaseUrl = await ensurePgTestDatabase("cch_test_adminrep", { recreate: true });
+  const config = {
+    ...loadConfig({}),
+    dataDir,
+    webDistDir: undefined,
+    ...pgDriverFields(databaseUrl),
+  };
+  const bootstrap = await createAppServices(config, {
     runExecutor: {
       model: () => {
         throw new Error("no llm");
@@ -45,19 +52,20 @@ beforeEach(async () => {
   services = bootstrap.services;
   app = await buildApp(services, config);
 
-  services.auth.createUser("admin", "admin", "admin-pass");
-  services.auth.createUser("mailer", "system");
+  await services.auth.createUser("admin", "admin", "admin-pass");
+  await services.auth.createUser("mailer", "system");
 });
 
 afterEach(async () => {
   await app.close();
+  await services.db.close();
   rmSync(dataDir, { recursive: true, force: true });
 });
 
 describe("user management", () => {
   it("detailed list, patch, disable, and api key rotation are admin-only and functional", async () => {
     const admin = await login("admin", "admin-pass");
-    const mailer = services.auth.listUsers().find((u) => u.name === "mailer")!;
+    const mailer = (await services.auth.listUsers()).find((u) => u.name === "mailer")!;
 
     const detailed = await app.inject({
       method: "GET",
@@ -74,7 +82,7 @@ describe("user management", () => {
     expect(users.find((u) => u.name === "mailer")?.hasApiKey).toBe(true);
 
     // role change + password reset
-    const clerk = services.auth.createUser("temp-clerk", "clerk", "old-pass");
+    const clerk = await services.auth.createUser("temp-clerk", "clerk", "old-pass");
     const patched = await app.inject({
       method: "PATCH",
       url: `/api/v1/users/${clerk.id}`,
@@ -188,7 +196,7 @@ describe("config and experiment status", () => {
 
   it("pauses and reactivates an experiment", async () => {
     const admin = await login("admin", "admin-pass");
-    services.runs.setExperiments([
+    await services.runs.setExperiments([
       {
         id: "exp-admin-test",
         name: "test",
@@ -204,24 +212,22 @@ describe("config and experiment status", () => {
       payload: { status: "paused" },
     });
     expect(paused.statusCode).toBe(200);
-    expect(services.runs.listExperiments()[0]?.status).toBe("paused");
+    expect((await services.runs.listExperiments())[0]?.status).toBe("paused");
   });
 });
 
 describe("reporting", () => {
-  function seedScenarioRun(
+  async function seedScenarioRun(
     db: import("../src/db.ts").Db,
     variant: string,
     accepted: boolean,
     hoursAgo: number,
-  ): void {
+  ): Promise<void> {
     const runId = `run_${crypto.randomUUID().replaceAll("-", "")}`;
-    db.sqlite
-      .prepare(
-        `INSERT INTO agent_runs (id, work_item_id, variant_key, model, thinking_level, status, started_at, finished_at, usage_json, turns, experiment_id)
-         VALUES (?, 'report-history', ?, 'demo-agent', ?, ?, ?, ?, ?, 4, 'exp-report')`,
-      )
-      .run(
+    await db.run(
+      `INSERT INTO agent_runs (id, work_item_id, variant_key, model, thinking_level, status, started_at, finished_at, usage_json, turns, experiment_id)
+       VALUES (?, 'report-history', ?, 'demo-agent', ?, ?, ?, ?, ?, 4, 'exp-report')`,
+      [
         runId,
         variant,
         "medium",
@@ -229,30 +235,29 @@ describe("reporting", () => {
         new Date(Date.now() - hoursAgo * 3600e3).toISOString(),
         new Date(Date.now() - (hoursAgo - 1) * 3600e3).toISOString(),
         JSON.stringify({ input: 20000, output: 1500, cost: 0.02, totalTokens: 21500 }),
-      );
+      ],
+    );
     if (!accepted) {
-      db.sqlite
-        .prepare(
-          "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES (?, 'report-history', ?, '{}', ?, 0, 'rejected', ?)",
-        )
-        .run(
+      await db.run(
+        "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES (?, 'report-history', ?, '{}', ?, 0, 'rejected', ?)",
+        [
           `sub_${crypto.randomUUID().replaceAll("-", "")}`,
           runId,
           JSON.stringify({ violations: [{ rule_id: "R-BALANCE-EXCEEDED" }] }),
           new Date().toISOString(),
-        );
+        ],
+      );
     }
   }
 
   it("computes per-variant acceptance rates, significance leader and overview buckets", async () => {
     // Placeholder FK target + deterministic scenario: control never accepts,
     // treatment always accepts — the report must name the leader.
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO work_items (id, title, status, source, created_at, updated_at, metadata, attachment_types) VALUES ('report-history', 'Report-Verlauf', 'exported', 'api', ?, ?, '{}', '[]')",
-      )
-      .run(new Date().toISOString(), new Date().toISOString());
-    services.runs.setExperiments([
+    await services.db.run(
+      "INSERT INTO work_items (id, title, status, source, created_at, updated_at, metadata, attachment_types) VALUES ('report-history', 'Report-Verlauf', 'exported', 'api', ?, ?, '{}', '[]')",
+      [new Date().toISOString(), new Date().toISOString()],
+    );
+    await services.runs.setExperiments([
       {
         id: "exp-report",
         name: "Report-Test",
@@ -264,8 +269,8 @@ describe("reporting", () => {
         ],
       },
     ]);
-    for (let i = 0; i < 8; i++) seedScenarioRun(services.db, "control", false, 20 + i);
-    for (let i = 0; i < 8; i++) seedScenarioRun(services.db, "treatment", true, 20 + i);
+    for (let i = 0; i < 8; i++) await seedScenarioRun(services.db, "control", false, 20 + i);
+    for (let i = 0; i < 8; i++) await seedScenarioRun(services.db, "treatment", true, 20 + i);
 
     const admin = await login("admin", "admin-pass");
     const report = await app.inject({

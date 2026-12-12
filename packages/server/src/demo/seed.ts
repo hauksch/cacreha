@@ -38,15 +38,17 @@ export async function seedDemo(
   items: ItemService,
 ): Promise<{ itemIds: Record<string, string> }> {
   for (const account of DEMO_ACCOUNTS) {
-    auth.createUser(account.name, account.role, account.password);
+    await auth.createUser(account.name, account.role, account.password);
   }
-  auth.createUser("mailer", "system");
-  const anna = auth.listUsers().find((u) => u.name === "anna")!;
-  const lea = auth.listUsers().find((u) => u.name === "lea")!;
+  await auth.createUser("mailer", "system");
+  const anna = (await auth.listUsers()).find((u) => u.name === "anna")!;
+  const lea = (await auth.listUsers()).find((u) => u.name === "lea")!;
 
-  db.sqlite
-    .prepare("INSERT INTO clients (id, clientno, name, settings) VALUES (?, ?, ?, '{}')")
-    .run(`client_${uuid()}`, "4711", "Muster Inkasso GmbH (Demo)");
+  await db.run("INSERT INTO clients (id, clientno, name, settings) VALUES (?, ?, ?, '{}')", [
+    `client_${uuid()}`,
+    "4711",
+    "Muster Inkasso GmbH (Demo)",
+  ]);
 
   const sources = await demoSources();
   const scripts = buildDemoScripts();
@@ -61,10 +63,12 @@ export async function seedDemo(
       source: "upload",
       autoAssignUserId: anna.id,
     });
-    const ingest = items.ingestData(item.id)!;
-    db.sqlite
-      .prepare("UPDATE work_items SET metadata = ?, updated_at = ? WHERE id = ?")
-      .run(JSON.stringify({ ...ingest, demo_script: key }), nowMinus(3), item.id);
+    const ingest = (await items.ingestData(item.id))!;
+    await db.run("UPDATE work_items SET metadata = ?, updated_at = ? WHERE id = ?", [
+      JSON.stringify({ ...ingest, demo_script: key }),
+      nowMinus(3),
+      item.id,
+    ]);
     itemIds[key] = item.id;
   }
 
@@ -132,12 +136,10 @@ export async function seedDemo(
       ],
     };
     const emptyRuleResult = { ok: true, violations: [], warnings: [] };
-    db.sqlite
-      .prepare(
-        `INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at, signed_off_by)
-         VALUES (?, ?, NULL, ?, ?, 1, ?, ?, ?, ?)`,
-      )
-      .run(
+    await db.run(
+      `INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at, signed_off_by)
+       VALUES (?, ?, NULL, ?, ?, 1, ?, ?, ?, ?)`,
+      [
         `sub_${uuid()}`,
         item.id,
         JSON.stringify(iff),
@@ -146,22 +148,28 @@ export async function seedDemo(
         nowMinus(spec.ageHours + 1),
         spec.status === "awaiting_signoff" ? null : nowMinus(spec.ageHours),
         spec.status === "awaiting_signoff" ? null : lea.id,
-      );
-    items.addMessage(item.id, null, "assistant", "Demo-Vorgang: IFF erstellt und geprüft.", "text");
-    db.sqlite
-      .prepare(
-        "UPDATE work_items SET status = ?, completed_at = ?, updated_at = ?, created_at = ? WHERE id = ?",
-      )
-      .run(
+      ],
+    );
+    await items.addMessage(
+      item.id,
+      null,
+      "assistant",
+      "Demo-Vorgang: IFF erstellt und geprüft.",
+      "text",
+    );
+    await db.run(
+      "UPDATE work_items SET status = ?, completed_at = ?, updated_at = ?, created_at = ? WHERE id = ?",
+      [
         spec.status,
         nowMinus(spec.ageHours),
         nowMinus(spec.ageHours),
         nowMinus(spec.ageHours + 2),
         item.id,
-      );
+      ],
+    );
   }
 
-  seedRunHistory(db, lea.id);
+  await seedRunHistory(db, lea.id);
   return { itemIds };
 }
 
@@ -170,14 +178,13 @@ export async function seedDemo(
  * experiment („exp-prompt-v2“) where the `tight-budget` variant performs
  * better — fewer rejected submissions, lower cost.
  */
-function seedRunHistory(db: Db, userId: string): void {
+async function seedRunHistory(db: Db, userId: string): Promise<void> {
   // Placeholder item the history rows hang off (FK target), sorted last.
-  db.sqlite
-    .prepare(
-      `INSERT INTO work_items (id, title, status, source, created_at, updated_at, metadata, attachment_types)
-       VALUES ('demo-history', 'Verlauf (anonymisiert)', 'exported', 'api', ?, ?, '{}', '[]')`,
-    )
-    .run(nowMinus(400), nowMinus(400));
+  await db.run(
+    `INSERT INTO work_items (id, title, status, source, created_at, updated_at, metadata, attachment_types)
+     VALUES ('demo-history', 'Verlauf (anonymisiert)', 'exported', 'api', ?, ?, '{}', '[]')`,
+    [nowMinus(400), nowMinus(400)],
+  );
 
   const experiment = {
     id: "exp-prompt-v2",
@@ -189,9 +196,11 @@ function seedRunHistory(db: Db, userId: string): void {
       { key: "tight-budget", weight: 50 },
     ],
   };
-  db.sqlite
-    .prepare("INSERT INTO experiments (id, definition_json, created_at) VALUES (?, ?, ?)")
-    .run(experiment.id, JSON.stringify(experiment), nowMinus(240));
+  await db.run("INSERT INTO experiments (id, definition_json, created_at) VALUES (?, ?, ?)", [
+    experiment.id,
+    JSON.stringify(experiment),
+    nowMinus(240),
+  ]);
 
   // Deterministic pseudo-random pattern: offsets, usage and outcomes per run.
   const runs: Array<{
@@ -221,12 +230,10 @@ function seedRunHistory(db: Db, userId: string): void {
   for (const run of runs) {
     const runId = `run_${uuid()}`;
     const cost = ((run.input * 3 + run.output * 15) / 1_000_000) * 1;
-    db.sqlite
-      .prepare(
-        `INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at, finished_at, usage_json, turns, ended_reason)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+    await db.run(
+      `INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at, finished_at, usage_json, turns, ended_reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
         runId,
         "demo-history",
         userId,
@@ -248,14 +255,13 @@ function seedRunHistory(db: Db, userId: string): void {
         }),
         run.turns,
         null,
-      );
+      ],
+    );
     const tools = ["list_documents", "search_text", "read_document", "submit_iff"];
-    tools.forEach((tool, seq) => {
-      db.sqlite
-        .prepare(
-          "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, tool_call_id, args_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .run(
+    for (const [seq, tool] of tools.entries()) {
+      await db.run(
+        "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, tool_call_id, args_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
           runId,
           seq,
           tool,
@@ -266,22 +272,22 @@ function seedRunHistory(db: Db, userId: string): void {
           `seed_${runId}_${seq}`,
           tool === "list_documents" ? "alle Dokumente" : null,
           nowMinus(run.hoursAgo - 1),
-        );
-    });
+        ],
+      );
+    }
     // Rejected submissions feed the violations histogram (control only).
     for (let r = 0; r < run.rejections; r++) {
       const ruleId = r === 0 ? "R-BALANCE-EXCEEDED" : "R-PERSONTYPE-ZERO";
-      db.sqlite
-        .prepare(
-          `INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at)
-           VALUES (?, 'demo-history', ?, '{}', ?, 0, 'rejected', ?)`,
-        )
-        .run(
+      await db.run(
+        `INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at)
+         VALUES (?, 'demo-history', ?, '{}', ?, 0, 'rejected', ?)`,
+        [
           `sub_${uuid()}`,
           runId,
           JSON.stringify({ violations: [{ rule_id: ruleId }], warnings: [] }),
           nowMinus(run.hoursAgo),
-        );
+        ],
+      );
     }
   }
 }

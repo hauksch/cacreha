@@ -5,9 +5,9 @@ import type { RouteContext } from "./helpers.ts";
 export function registerWsRoute(app: FastifyInstance, ctx: RouteContext): void {
   const { services } = ctx;
 
-  app.get("/ws", { websocket: true }, (socket, request) => {
+  app.get("/ws", { websocket: true }, async (socket, request) => {
     const query = request.query as { item?: string };
-    const user = services.auth.authenticateRequest(
+    const user = await services.auth.authenticateRequest(
       request.cookies.cch_session,
       request.headers.authorization,
     );

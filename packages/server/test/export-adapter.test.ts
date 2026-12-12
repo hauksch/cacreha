@@ -166,9 +166,11 @@ describe("export service with scripted adapter", () => {
   beforeEach(async () => {
     dataDir = mkdtempSync(path.join(tmpdir(), "cch-export-adapter-"));
     db = new Db(dataDir);
+    await db.ready();
     const store = new FileStore(dataDir, db);
     items = new ItemService(db, store);
     config = new ConfigService(db);
+    await config.init();
     exporter = new ExportService(db, items, config);
     const pdf = await makePdf(["Rechnung RE-2026-901 Mandant 4711"]);
     const item = await items.createItem({
@@ -179,28 +181,27 @@ describe("export service with scripted adapter", () => {
       autoAssignUserId: null,
     });
     itemId = item.id;
-    db.sqlite
-      .prepare(
-        "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES ('sub_x', ?, 'run_x', ?, '{}', 1, 'signed_off', ?)",
-      )
-      .run(itemId, JSON.stringify(conversionTestSuite()[0]!.iff), new Date().toISOString());
-    items.setStatus(itemId, "ready_for_export");
+    await db.run(
+      "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES ('sub_x', ?, 'run_x', ?, '{}', 1, 'signed_off', ?)",
+      [itemId, JSON.stringify(conversionTestSuite()[0]!.iff), new Date().toISOString()],
+    );
+    await items.setStatus(itemId, "ready_for_export");
   });
 
-  it("uses the stored script as the active adapter", () => {
-    expect(exporter.activeAdapter().id).toBe("placeholder-xml");
-    config.setExportAdapter({ script: SIMPLE_SCRIPT, name: "Fachanwendung v12" });
-    expect(exporter.activeAdapter().id).toBe("Fachanwendung v12");
+  it("uses the stored script as the active adapter", async () => {
+    expect((await exporter.activeAdapter()).id).toBe("placeholder-xml");
+    await config.setExportAdapter({ script: SIMPLE_SCRIPT, name: "Fachanwendung v12" });
+    expect((await exporter.activeAdapter()).id).toBe("Fachanwendung v12");
     const iff = conversionTestSuite()[0]!.iff;
-    const files = exporter.activeAdapter().serialize(iff).files;
+    const files = (await exporter.activeAdapter()).serialize(iff).files;
     expect(files[0]?.content).toContain("<caseExport");
   });
 
-  it("keeps the rule machine in front of the script", () => {
-    config.setExportAdapter({ script: SIMPLE_SCRIPT });
+  it("keeps the rule machine in front of the script", async () => {
+    await config.setExportAdapter({ script: SIMPLE_SCRIPT });
     const bad = conversionTestSuite()[0]!.iff;
     bad.cases[0]!.events[0]!.amount = -1200; // negative principal
-    const check = exporter.activeAdapter().check(bad);
+    const check = (await exporter.activeAdapter()).check(bad);
     expect(check.ok).toBe(false);
     expect(check.violations.some((v) => v.rule_id === "R-PRINCIPAL-POSITIVE")).toBe(true);
     expect(placeholderXmlAdapter.id).toBe("placeholder-xml");

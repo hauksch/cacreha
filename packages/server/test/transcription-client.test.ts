@@ -55,7 +55,7 @@ describe("transcription client", () => {
 
   const makeClient = () =>
     createTranscriptionClient({
-      getSettings: () => settings,
+      getSettings: async () => settings,
       getEnv: (name) => env[name],
     });
 

@@ -13,6 +13,13 @@ import { loadConfig } from "../packages/server/src/config.ts";
 const KEEP = Number(process.env.CCH_BACKUP_KEEP ?? 14);
 
 const config = loadConfig();
+if (config.dbDriver === "postgres") {
+  console.error(
+    "db-backup unterstützt nur SQLite-Datenbanken. Der konfigurierte Treiber ist postgres — " +
+      "bitte dort einen Dump erzeugen, z. B.: podman exec cch-postgres pg_dump -U postgres -d cch > backup.sql",
+  );
+  process.exit(1);
+}
 const sourcePath = path.join(config.dataDir, "cch.sqlite");
 const backupDir = config.backupDir ?? path.join(config.dataDir, "backups");
 if (!existsSync(sourcePath)) {

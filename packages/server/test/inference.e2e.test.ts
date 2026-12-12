@@ -435,7 +435,7 @@ gated(`inference e2e — ${EVAL_MODEL} (${EVAL_THINKING} reasoning)`, () => {
     const dataDir = mkdtempSync(path.join(tmpdir(), "cch-e2e-suite-"));
     suiteTemp.push(dataDir);
     const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
-    const bootstrap = createAppServices(config, {
+    const bootstrap = await createAppServices(config, {
       runExecutor: createZaiInferenceExecutor({
         modelId: EVAL_MODEL,
         thinkingLevel: EVAL_THINKING,
@@ -458,7 +458,7 @@ gated(`inference e2e — ${EVAL_MODEL} (${EVAL_THINKING} reasoning)`, () => {
         source: "upload",
         autoAssignUserId: null,
       });
-      const ingest = suiteServices.items.ingestData(item.id)!;
+      const ingest = (await suiteServices.items.ingestData(item.id))!;
       const questions: string[] = [];
       const started = Date.now();
       const executor = createZaiInferenceExecutor({
@@ -471,7 +471,7 @@ gated(`inference e2e — ${EVAL_MODEL} (${EVAL_THINKING} reasoning)`, () => {
         bundle: ingest.bundle,
         metadataSet: ingest.metadataSet,
         rules: defaultRuleContext(),
-        model: executor.model(),
+        model: await executor.model(),
         streamFn: executor.streamFn(),
         thinkingLevel: EVAL_THINKING,
         limits: evalLimits,

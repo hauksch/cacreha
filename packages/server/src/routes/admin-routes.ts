@@ -31,8 +31,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
       password?: string;
     };
     if (!name || !role) return reply.code(400).send({ error: "name and role required" });
-    const user = services.auth.createUser(name, role, password);
-    services.items.audit(request.user!.id, "user.create", user.id, `${name}:${role}`);
+    const user = await services.auth.createUser(name, role, password);
+    await services.items.audit(request.user!.id, "user.create", user.id, `${name}:${role}`);
     reply.code(201);
     return user;
   });
@@ -43,9 +43,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     async (request, reply) => {
       const { id } = request.params as { id: string };
       const patch = request.body as { role?: Role; password?: string; disabled?: boolean };
-      const user = services.auth.updateUser(id, patch);
+      const user = await services.auth.updateUser(id, patch);
       if (!user) return reply.code(404).send({ error: "not found" });
-      services.items.audit(
+      await services.items.audit(
         request.user!.id,
         "user.update",
         id,
@@ -64,12 +64,12 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     { preHandler: guards.requireUser("admin") },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      const key = services.auth.rotateApiKey(id);
+      const key = await services.auth.rotateApiKey(id);
       if (!key)
         return reply
           .code(400)
           .send({ error: "api key rotation is only available for system users" });
-      services.items.audit(request.user!.id, "user.api-key-rotate", id, "");
+      await services.items.audit(request.user!.id, "user.api-key-rotate", id, "");
       return { key };
     },
   );
@@ -90,12 +90,12 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
       };
       if (!body.clientno || !body.name)
         return reply.code(400).send({ error: "clientno and name required" });
-      const client = services.clients.create({
+      const client = await services.clients.create({
         clientno: body.clientno,
         name: body.name,
         settings: body.settings,
       });
-      services.items.audit(request.user!.id, "client.create", client.id, body.clientno);
+      await services.items.audit(request.user!.id, "client.create", client.id, body.clientno);
       reply.code(201);
       return client;
     },
@@ -105,12 +105,12 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     "/api/v1/clients/:id",
     { preHandler: guards.requireUser("admin") },
     async (request, reply) => {
-      const client = services.clients.update(
+      const client = await services.clients.update(
         (request.params as { id: string }).id,
         request.body as never,
       );
       if (!client) return reply.code(404).send({ error: "not found" });
-      services.items.audit(request.user!.id, "client.update", client.id, "");
+      await services.items.audit(request.user!.id, "client.update", client.id, "");
       return client;
     },
   );
@@ -119,8 +119,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     "/api/v1/clients/:id",
     { preHandler: guards.requireUser("admin") },
     async (request) => {
-      const removed = services.clients.remove((request.params as { id: string }).id);
-      services.items.audit(
+      const removed = await services.clients.remove((request.params as { id: string }).id);
+      await services.items.audit(
         request.user!.id,
         "client.delete",
         (request.params as { id: string }).id,
@@ -132,17 +132,22 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
 
   // ---- config ----------------------------------------------------------------
   app.get("/api/v1/config", { preHandler: guards.requireUser("admin") }, async () => ({
-    retentionDays: services.configService.getRetentionDays(14),
-    eventCodes: services.configService.getEventCodes().entries,
+    retentionDays: await services.configService.getRetentionDays(14),
+    eventCodes: (await services.configService.getEventCodes()).entries,
   }));
 
   app.patch("/api/v1/config", { preHandler: guards.requireUser("admin") }, async (request) => {
     const body = request.body as { retentionDays?: number };
     if (typeof body.retentionDays === "number" && body.retentionDays >= 0) {
-      services.configService.setRetentionDays(Math.floor(body.retentionDays));
-      services.items.audit(request.user!.id, "config.retention", "", String(body.retentionDays));
+      await services.configService.setRetentionDays(Math.floor(body.retentionDays));
+      await services.items.audit(
+        request.user!.id,
+        "config.retention",
+        "",
+        String(body.retentionDays),
+      );
     }
-    return { retentionDays: services.configService.getRetentionDays(14) };
+    return { retentionDays: await services.configService.getRetentionDays(14) };
   });
 
   app.post(
@@ -157,8 +162,13 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
       }>;
       const problems = validateEventCodes(entries);
       if (problems.length > 0) return reply.code(400).send({ error: problems.join(" ") });
-      services.configService.setEventCodes(entries as never);
-      services.items.audit(request.user!.id, "config.event-codes", "", `${entries.length} Codes`);
+      await services.configService.setEventCodes(entries as never);
+      await services.items.audit(
+        request.user!.id,
+        "config.event-codes",
+        "",
+        `${entries.length} Codes`,
+      );
       return { ok: true };
     },
   );
@@ -166,7 +176,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
   app.get(
     "/api/v1/config/event-codes",
     { preHandler: guards.requireUser("clerk") },
-    async () => services.configService.getEventCodes().entries,
+    async () => (await services.configService.getEventCodes()).entries,
   );
 
   app.get("/api/v1/config/ai", { preHandler: guards.requireUser("admin") }, async () =>
@@ -180,8 +190,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
       thinkingLevel?: string;
       baseUrls?: Record<string, string>;
     };
-    const next = services.configService.setAiSettings(body);
-    services.items.audit(
+    const next = await services.configService.setAiSettings(body);
+    await services.items.audit(
       request.user!.id,
       "config.ai",
       "",
@@ -228,12 +238,12 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
             .send({ error: `XSD ist kein wohlgeformtes XML: ${errorMessage(error)}` });
         }
       }
-      services.configService.setExportAdapter({
+      await services.configService.setExportAdapter({
         script: body.script === undefined ? undefined : body.script?.trim() || null,
         xsd: body.xsd === undefined ? undefined : body.xsd?.trim() || null,
         name: body.name === undefined ? undefined : body.name?.trim() || null,
       });
-      services.items.audit(
+      await services.items.audit(
         request.user!.id,
         "config.export-adapter",
         "",
@@ -249,7 +259,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     { preHandler: guards.requireUser("admin") },
     async (request, reply) => {
       const body = request.body as { script?: string | null; xsd?: string | null } | undefined;
-      const stored = services.configService.getExportAdapter();
+      const stored = await services.configService.getExportAdapter();
       const script = body?.script !== undefined ? body.script : stored.script;
       const xsd = body?.xsd !== undefined ? body.xsd : stored.xsd;
       if (!script || script.trim() === "")
@@ -294,7 +304,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
           durationMs: Date.now() - started,
         };
       });
-      services.items.audit(
+      await services.items.audit(
         request.user!.id,
         "config.export-adapter.test",
         "",
@@ -327,7 +337,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
       if (body.maxChars !== undefined && (!Number.isFinite(body.maxChars) || body.maxChars < 200)) {
         return reply.code(400).send({ error: "maxChars muss eine Zahl ≥ 200 sein" });
       }
-      const next = services.configService.setTranscription({
+      const next = await services.configService.setTranscription({
         apiStyle: body.apiStyle as "anthropic" | "openai" | undefined,
         model: body.model?.trim(),
         baseUrl: body.baseUrl?.trim(),
@@ -335,7 +345,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
         promptDefault: body.promptDefault?.trim(),
         maxChars: body.maxChars,
       });
-      services.items.audit(
+      await services.items.audit(
         request.user!.id,
         "config.transcription",
         "",
@@ -359,8 +369,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
           return reply.code(400).send({ error: `${key} muss true oder false sein` });
         }
       }
-      const next = services.configService.setExtraction(body);
-      services.items.audit(
+      const next = await services.configService.setExtraction(body);
+      await services.items.audit(
         request.user!.id,
         "config.extraction",
         "",
@@ -390,11 +400,11 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
             .send({ error: `${key} ist kein gültiger regulärer Ausdruck: ${errorMessage(error)}` });
         }
       }
-      const next = services.configService.setNumberHints({
+      const next = await services.configService.setNumberHints({
         casePattern: body.casePattern?.trim() || undefined,
         clientPattern: body.clientPattern?.trim() || undefined,
       });
-      services.items.audit(
+      await services.items.audit(
         request.user!.id,
         "config.number-hints",
         "",
@@ -425,7 +435,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
 
   // ---- experiments -------------------------------------------------------------
   app.post("/api/v1/experiments", { preHandler: guards.requireUser("admin") }, async (request) => {
-    services.runs.setExperiments(request.body as never);
+    await services.runs.setExperiments(request.body as never);
     return { ok: true };
   });
 
@@ -439,14 +449,14 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     async (request, reply) => {
       const { id } = request.params as { id: string };
       const { status } = request.body as { status?: string };
-      const experiments = services.runs.listExperiments();
+      const experiments = await services.runs.listExperiments();
       const experiment = experiments.find((e) => e.id === id);
       if (!experiment || !status || !["active", "paused", "done"].includes(status)) {
         return reply.code(400).send({ error: "unknown experiment or status" });
       }
       experiment.status = status as "active" | "paused" | "done";
-      services.runs.setExperiments(experiments);
-      services.items.audit(request.user!.id, "experiment.status", id, status);
+      await services.runs.setExperiments(experiments);
+      await services.items.audit(request.user!.id, "experiment.status", id, status);
       return { ok: true };
     },
   );
@@ -459,7 +469,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
       const { item_ids } = request.body as { item_ids: string[] };
       const jobIds: string[] = [];
       for (const itemId of item_ids ?? []) {
-        const job = services.queue.enqueueRun(itemId, request.user!.id);
+        const job = await services.queue.enqueueRun(itemId, request.user!.id);
         if (typeof job === "string") jobIds.push(job);
       }
       reply.code(202);
@@ -473,11 +483,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
 
   // ---- audit -----------------------------------------------------------------------
   app.get("/api/v1/audit", { preHandler: guards.requireUser("admin") }, async () => {
-    return services.db.sqlite
-      .prepare(
-        "SELECT actor_id, action, target, detail, created_at FROM audit_log ORDER BY id DESC LIMIT 500",
-      )
-      .all();
+    return services.db.all(
+      "SELECT actor_id, action, target, detail, created_at FROM audit_log ORDER BY id DESC LIMIT 500",
+    );
   });
 }
 

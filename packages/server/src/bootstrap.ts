@@ -28,10 +28,16 @@ export interface BootstrapConfig {
 }
 
 /** True when nothing has been stored yet: no users, no config rows, no items. */
-export function isFreshDatabase(db: Db): boolean {
-  const count = (table: string): number =>
-    Number(db.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n ?? 0);
-  return count("users") === 0 && count("config") === 0 && count("work_items") === 0;
+export async function isFreshDatabase(db: Db): Promise<boolean> {
+  const count = async (table: string): Promise<number> => {
+    const row = (await db.get(`SELECT COUNT(*) AS n FROM ${table}`)) as { n?: number } | undefined;
+    return Number(row?.n ?? 0);
+  };
+  return (
+    (await count("users")) === 0 &&
+    (await count("config")) === 0 &&
+    (await count("work_items")) === 0
+  );
 }
 
 /** Parse + validate a bootstrap file. Throws with a line the operator can act on. */
@@ -182,19 +188,22 @@ function validateBootstrap(data: unknown, path: string): BootstrapConfig {
 }
 
 /** Applies a validated bootstrap config to a fresh deployment. Logs each part. */
-export function applyBootstrap(services: AppServices, data: BootstrapConfig): string[] {
+export async function applyBootstrap(
+  services: AppServices,
+  data: BootstrapConfig,
+): Promise<string[]> {
   const applied: string[] = [];
 
   if (data.admin) {
-    services.auth.createUser(data.admin.name ?? "admin", "admin", data.admin.password);
+    await services.auth.createUser(data.admin.name ?? "admin", "admin", data.admin.password);
     applied.push(`admin-Benutzer „${data.admin.name ?? "admin"}“`);
   }
   for (const user of data.users ?? []) {
-    services.auth.createUser(user.name, user.role, user.password);
+    await services.auth.createUser(user.name, user.role, user.password);
     applied.push(`Benutzer „${user.name}“ (${user.role})`);
   }
   for (const client of data.clients ?? []) {
-    services.clients.create({
+    await services.clients.create({
       clientno: client.clientno,
       name: client.name,
       settings: client.settings,
@@ -202,32 +211,32 @@ export function applyBootstrap(services: AppServices, data: BootstrapConfig): st
     applied.push(`Mandant „${client.clientno}“`);
   }
   if (data.ai) {
-    services.configService.setAiSettings(data.ai);
+    await services.configService.setAiSettings(data.ai);
     applied.push(
       `KI-Einstellungen (provider=${data.ai.provider ?? "-"}, model=${data.ai.model ?? "-"})`,
     );
   }
   if (data.transcription) {
-    const next = services.configService.setTranscription(data.transcription);
+    const next = await services.configService.setTranscription(data.transcription);
     applied.push(`KI-Transkription (style=${next.apiStyle}, model=${next.model})`);
   }
   if (data.extraction) {
-    const next = services.configService.setExtraction(data.extraction);
+    const next = await services.configService.setExtraction(data.extraction);
     applied.push(`Extraktion (ocr=${next.ocr}, ai=${next.ai})`);
   }
   if (data.retentionDays !== undefined) {
-    services.configService.setRetentionDays(Math.floor(data.retentionDays));
+    await services.configService.setRetentionDays(Math.floor(data.retentionDays));
     applied.push(`Aufbewahrung ${Math.floor(data.retentionDays)} Tage`);
   }
   if (data.numberHints) {
-    const next = services.configService.setNumberHints(data.numberHints);
+    const next = await services.configService.setNumberHints(data.numberHints);
     applied.push(`Nummern-Muster (case=${next.casePattern})`);
   }
   if (data.eventCodes) {
-    services.configService.setEventCodes(data.eventCodes);
+    await services.configService.setEventCodes(data.eventCodes);
     applied.push(`${data.eventCodes.length} Ereigniscodes`);
   }
 
-  services.items.audit("system", "bootstrap.apply", "", applied.join("; "));
+  await services.items.audit("system", "bootstrap.apply", "", applied.join("; "));
   return applied;
 }

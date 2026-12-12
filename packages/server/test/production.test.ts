@@ -96,36 +96,36 @@ beforeEach(async () => {
     dataDir,
     webDistDir: undefined,
   };
-  const bootstrap = createAppServices(config, {
+  const bootstrap = await createAppServices(config, {
     runExecutor: runExecutor(),
     broadcaster: () => {},
   });
   services = bootstrap.services;
   app = await buildApp(services, config);
-  services.auth.createUser("admin", "admin", "admin-pass");
-  services.auth.createUser("anna", "clerk", "anna-pass");
+  await services.auth.createUser("admin", "admin", "admin-pass");
+  await services.auth.createUser("anna", "clerk", "anna-pass");
 });
 
 afterEach(async () => {
   resetLoginRateLimit();
   await app.close();
-  services.db.close();
+  await services.db.close();
   rmSync(dataDir, { recursive: true, force: true });
 });
 
 describe("auth hardening", () => {
   it("stores API keys only as hashes; rotated keys still authenticate", async () => {
     const admin = await login("admin", "admin-pass");
-    const system = services.auth.createUser("mailer", "system");
+    const system = await services.auth.createUser("mailer", "system");
     const rotate = await app.inject({
       method: "POST",
       url: `/api/v1/users/${system.id}/api-key`,
       headers: authed(admin.cookie),
     });
     const key = (rotate.json() as { key: string }).key;
-    const row = services.db.sqlite
-      .prepare("SELECT api_key, api_key_hash FROM users WHERE id = ?")
-      .get(system.id) as { api_key: string | null; api_key_hash: string };
+    const row = (await services.db.get("SELECT api_key, api_key_hash FROM users WHERE id = ?", [
+      system.id,
+    ])) as { api_key: string | null; api_key_hash: string };
     expect(row.api_key).toBeNull(); // plaintext never persisted
     expect(row.api_key_hash).not.toContain(key);
     expect(row.api_key_hash).toHaveLength(64);
@@ -138,21 +138,22 @@ describe("auth hardening", () => {
     expect(probe.statusCode).toBe(200);
   });
 
-  it("migrates legacy plaintext keys at boot and keeps them working", () => {
-    const db = new Db(dataDir, "legacy.sqlite");
-    db.sqlite
-      .prepare(
-        "INSERT INTO users (id, name, role, api_key, created_at) VALUES ('usr_old', 'legacy', 'system', 'cch_plain', '2026-01-01')",
-      )
-      .run();
-    const auth = new AuthService(db); // constructor re-hashes
-    const row = db.sqlite
-      .prepare("SELECT api_key, api_key_hash FROM users WHERE id = 'usr_old'")
-      .get() as { api_key: string | null; api_key_hash: string };
+  it("migrates legacy plaintext keys at boot and keeps them working", async () => {
+    const db = new Db(dataDir, { filename: "legacy.sqlite" });
+    await db.ready();
+    await db.run(
+      "INSERT INTO users (id, name, role, api_key, created_at) VALUES ('usr_old', 'legacy', 'system', 'cch_plain', '2026-01-01')",
+    );
+    const auth = new AuthService(db);
+    await auth.init(); // re-hashes legacy plaintext keys
+    const row = (await db.get("SELECT api_key, api_key_hash FROM users WHERE id = 'usr_old'")) as {
+      api_key: string | null;
+      api_key_hash: string;
+    };
     expect(row.api_key).toBeNull();
     expect(row.api_key_hash).toHaveLength(64);
-    expect(auth.authenticateRequest(undefined, "Bearer cch_plain")?.name).toBe("legacy");
-    db.close();
+    expect((await auth.authenticateRequest(undefined, "Bearer cch_plain"))?.name).toBe("legacy");
+    await db.close();
   });
 
   it("rate-limits failed logins per IP", async () => {
@@ -164,33 +165,28 @@ describe("auth hardening", () => {
     expect(blocked.status).toBe(429);
   });
 
-  it("purges expired sessions", () => {
-    const user = services.auth.createUser("u1", "clerk", "pw");
+  it("purges expired sessions", async () => {
+    const user = await services.auth.createUser("u1", "clerk", "pw");
     const now = Date.now();
-    services.db.sqlite
-      .prepare("INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-      .run(
+    await services.db.run(
+      "INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+      [
         "ses_expired",
         user.id,
         new Date(now - 7200_000).toISOString(),
         new Date(now - 3600_000).toISOString(),
-      );
-    services.db.sqlite
-      .prepare("INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-      .run(
-        "ses_valid",
-        user.id,
-        new Date(now).toISOString(),
-        new Date(now + 3600_000).toISOString(),
-      );
-    const purged = services.auth.purgeExpiredSessions();
+      ],
+    );
+    await services.db.run(
+      "INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+      ["ses_valid", user.id, new Date(now).toISOString(), new Date(now + 3600_000).toISOString()],
+    );
+    const purged = await services.auth.purgeExpiredSessions();
     expect(purged).toBeGreaterThanOrEqual(1);
     expect(
-      services.db.sqlite.prepare("SELECT id FROM sessions WHERE id = 'ses_expired'").get(),
+      await services.db.get("SELECT id FROM sessions WHERE id = 'ses_expired'"),
     ).toBeUndefined();
-    expect(
-      services.db.sqlite.prepare("SELECT id FROM sessions WHERE id = 'ses_valid'").get(),
-    ).toBeDefined();
+    expect(await services.db.get("SELECT id FROM sessions WHERE id = 'ses_valid'")).toBeDefined();
   });
 });
 
@@ -200,17 +196,15 @@ describe("crash recovery", () => {
     const itemId = await createItem(clerk.cookie);
 
     // Simulate a crash mid-run: transient states everywhere.
-    services.db.sqlite.prepare("UPDATE work_items SET status = 'running' WHERE id = ?").run(itemId);
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, status, started_at) VALUES ('run_stuck', ?, 'u', 'm', 'medium', 'running', ?)",
-      )
-      .run(itemId, new Date().toISOString());
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO queue_jobs (id, kind, payload_json, status, created_at, started_at) VALUES ('job_stuck', 'run', '{}', 'running', ?, ?)",
-      )
-      .run(new Date().toISOString(), new Date().toISOString());
+    await services.db.run("UPDATE work_items SET status = 'running' WHERE id = ?", [itemId]);
+    await services.db.run(
+      "INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, status, started_at) VALUES ('run_stuck', ?, 'u', 'm', 'medium', 'running', ?)",
+      [itemId, new Date().toISOString()],
+    );
+    await services.db.run(
+      "INSERT INTO queue_jobs (id, kind, payload_json, status, created_at, started_at) VALUES ('job_stuck', 'run', '{}', 'running', ?, ?)",
+      [new Date().toISOString(), new Date().toISOString()],
+    );
 
     // Before recovery the item cannot be started.
     const blocked = await app.inject({
@@ -220,11 +214,11 @@ describe("crash recovery", () => {
     });
     expect(blocked.statusCode).toBe(409);
 
-    const result = recoverAfterCrash(services.db, services.items);
+    const result = await recoverAfterCrash(services.db, services.items);
     expect(result.runsFailed).toBe(1);
     expect(result.jobsFailed).toBe(1);
     expect(result.itemsFailed).toBeGreaterThanOrEqual(1);
-    expect(services.items.getItem(itemId)?.status).toBe("failed");
+    expect((await services.items.getItem(itemId))?.status).toBe("failed");
 
     const restart = await app.inject({
       method: "POST",
@@ -253,7 +247,8 @@ describe("guardrails", () => {
     let questionId = "";
     for (let i = 0; i < 40 && !questionId; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      questionId = services.items.messagesFor(first).find((m) => m.kind === "question")?.id ?? "";
+      questionId =
+        (await services.items.messagesFor(first)).find((m) => m.kind === "question")?.id ?? "";
     }
     expect(questionId).not.toBe("");
 
@@ -274,7 +269,7 @@ describe("guardrails", () => {
     expect(answer.statusCode).toBe(200);
     for (let i = 0; i < 40; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      if (services.items.getItem(first)?.status === "awaiting_signoff") break;
+      if ((await services.items.getItem(first))?.status === "awaiting_signoff") break;
     }
 
     const retry = await app.inject({

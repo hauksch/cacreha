@@ -9,32 +9,49 @@ export function registerMonitoringRoutes(app: FastifyInstance, ctx: RouteContext
     "/api/v1/monitoring/usage",
     { preHandler: guards.requireUser("teamleader") },
     async () => {
-      const rows = services.db.sqlite
-        .prepare(
-          `SELECT model, experiment_id, variant_key, status,
-                json_extract(usage_json, '$.input') as input,
-                json_extract(usage_json, '$.output') as output,
-                json_extract(usage_json, '$.costTotal') as cost,
-                turns
+      const rows = (await services.db.all(
+        `SELECT model, experiment_id, variant_key, status, usage_json, turns
          FROM agent_runs WHERE status != 'running' LIMIT 2000`,
-        )
-        .all() as Array<Record<string, unknown>>;
+      )) as Array<{
+        model: string;
+        experiment_id: string | null;
+        variant_key: string | null;
+        status: string;
+        usage_json: string;
+        turns: number;
+      }>;
+      // Usage is parsed in JS (portable across drivers — no json_extract).
+      const usageOf = (row: {
+        usage_json: string;
+      }): { input: number; output: number; cost: number } => {
+        try {
+          const usage = JSON.parse(row.usage_json) as {
+            input?: number;
+            output?: number;
+            costTotal?: number;
+          };
+          return { input: usage.input ?? 0, output: usage.output ?? 0, cost: usage.costTotal ?? 0 };
+        } catch {
+          return { input: 0, output: 0, cost: 0 };
+        }
+      };
       const aggregate = { runs: rows.length, input: 0, output: 0, cost: 0, turns: 0 };
       const byVariant = new Map<
         string,
         { runs: number; input: number; output: number; cost: number }
       >();
       for (const row of rows) {
-        aggregate.input += Number(row.input ?? 0);
-        aggregate.output += Number(row.output ?? 0);
-        aggregate.cost += Number(row.cost ?? 0);
+        const usage = usageOf(row);
+        aggregate.input += usage.input;
+        aggregate.output += usage.output;
+        aggregate.cost += usage.cost;
         aggregate.turns += Number(row.turns ?? 0);
         const key = `${String(row.experiment_id ?? "-")}:${String(row.variant_key ?? "-")}`;
         const bucket = byVariant.get(key) ?? { runs: 0, input: 0, output: 0, cost: 0 };
         bucket.runs++;
-        bucket.input += Number(row.input ?? 0);
-        bucket.output += Number(row.output ?? 0);
-        bucket.cost += Number(row.cost ?? 0);
+        bucket.input += usage.input;
+        bucket.output += usage.output;
+        bucket.cost += usage.cost;
         byVariant.set(key, bucket);
       }
       return { aggregate, by_variant: Object.fromEntries(byVariant) };
@@ -45,11 +62,9 @@ export function registerMonitoringRoutes(app: FastifyInstance, ctx: RouteContext
     "/api/v1/monitoring/tools",
     { preHandler: guards.requireUser("teamleader") },
     async () => {
-      return services.db.sqlite
-        .prepare(
-          "SELECT tool, COUNT(*) as calls, AVG(duration_ms) as avg_ms, SUM(is_error) as errors FROM tool_calls GROUP BY tool ORDER BY calls DESC",
-        )
-        .all();
+      return services.db.all(
+        "SELECT tool, COUNT(*) as calls, AVG(duration_ms) as avg_ms, SUM(is_error) as errors FROM tool_calls GROUP BY tool ORDER BY calls DESC",
+      );
     },
   );
 
@@ -57,9 +72,9 @@ export function registerMonitoringRoutes(app: FastifyInstance, ctx: RouteContext
     "/api/v1/monitoring/violations",
     { preHandler: guards.requireUser("teamleader") },
     async () => {
-      const rows = services.db.sqlite
-        .prepare("SELECT rule_json FROM iff_submissions WHERE accepted = 0 LIMIT 2000")
-        .all() as Array<{ rule_json: string }>;
+      const rows = (await services.db.all(
+        "SELECT rule_json FROM iff_submissions WHERE accepted = 0 LIMIT 2000",
+      )) as Array<{ rule_json: string }>;
       const counts = new Map<string, number>();
       for (const row of rows) {
         const parsed = JSON.parse(row.rule_json) as { violations?: Array<{ rule_id: string }> };

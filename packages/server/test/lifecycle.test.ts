@@ -16,6 +16,7 @@ import { loadConfig } from "../src/config.ts";
 import { RetentionService } from "../src/retention-service.ts";
 import type { RunExecutor } from "../src/run-service.ts";
 import { createAppServices } from "../src/services.ts";
+import { ensurePgTestDatabase, pgDriverFields } from "./helpers-pg.ts";
 
 let faux: ReturnType<typeof fauxProvider>;
 let models: ReturnType<typeof createModels>;
@@ -49,7 +50,13 @@ let dataDir: string;
 
 beforeEach(async () => {
   dataDir = mkdtempSync(path.join(tmpdir(), "cch-lifecycle-test-"));
-  const config = { ...loadConfig({}), dataDir, webDistDir: undefined };
+  const databaseUrl = await ensurePgTestDatabase("cch_test_lifecycle", { recreate: true });
+  const config = {
+    ...loadConfig({}),
+    dataDir,
+    webDistDir: undefined,
+    ...pgDriverFields(databaseUrl),
+  };
 
   faux = fauxProvider({ models: [{ id: "case-agent-mock" }] });
   models = createModels();
@@ -60,14 +67,17 @@ beforeEach(async () => {
     thinkingLevel: () => "medium",
   };
 
-  const bootstrap = createAppServices(config, { runExecutor: executor, broadcaster: () => {} });
+  const bootstrap = await createAppServices(config, {
+    runExecutor: executor,
+    broadcaster: () => {},
+  });
   services = bootstrap.services;
   app = await buildApp(services, config);
 
-  services.auth.createUser("admin", "admin", "admin-pass");
-  services.auth.createUser("anna", "clerk", "anna-pass");
-  services.auth.createUser("ben", "clerk", "ben-pass");
-  services.auth.createUser("lea", "teamleader", "lea-pass");
+  await services.auth.createUser("admin", "admin", "admin-pass");
+  await services.auth.createUser("anna", "clerk", "anna-pass");
+  await services.auth.createUser("ben", "clerk", "ben-pass");
+  await services.auth.createUser("lea", "teamleader", "lea-pass");
   adminCookie = await login("admin", "admin-pass");
   clerkCookie = await login("anna", "anna-pass");
   clerk2Cookie = await login("ben", "ben-pass");
@@ -76,6 +86,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close();
+  await services.db.close();
   rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -148,14 +159,14 @@ describe("auth and roles", () => {
 describe("intake and assignment", () => {
   it("upload auto-assigns the creator; the mail-fetcher path (api key) does not", async () => {
     const itemId = await createEmlItem(clerkCookie);
-    const item = services.items.getItem(itemId)!;
+    const item = (await services.items.getItem(itemId))!;
     expect(item.assigned_user_id).toBe(
-      services.auth.listUsers().find((u) => u.name === "anna")?.id,
+      (await services.auth.listUsers()).find((u) => u.name === "anna")?.id,
     );
 
-    const keyUser = services.auth.createUser("mailer", "system");
+    const keyUser = await services.auth.createUser("mailer", "system");
     // Keys are stored hashed; the plaintext is only returned at rotation.
-    const apiKey = services.auth.rotateApiKey(keyUser.id)!;
+    const apiKey = (await services.auth.rotateApiKey(keyUser.id))!;
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/items",
@@ -273,7 +284,7 @@ describe("intake and assignment", () => {
     expect(denied.statusCode).toBe(403);
 
     // Guard: exported items refuse appends.
-    services.items.setStatus(empty.id, "exported");
+    await services.items.setStatus(empty.id, "exported");
     const onExported = await app.inject({
       method: "POST",
       url: `/api/v1/items/${empty.id}/files`,
@@ -289,17 +300,15 @@ describe("intake and assignment", () => {
   it("clerks cannot read chat, submissions, tool-calls or runs of foreign items", async () => {
     // anna's item with a chat message, submission and run.
     const itemId = await createEmlItem(clerkCookie);
-    services.items.addMessage(itemId, null, "assistant", "interne Notiz", "text");
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES ('sub_foreign', ?, 'run_foreign', '{\"cases\":[]}', '{}', 1, 'accepted', ?)",
-      )
-      .run(itemId, new Date().toISOString());
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, status, started_at) VALUES ('run_foreign', ?, 'u', 'm', 'medium', 'accepted', ?)",
-      )
-      .run(itemId, new Date().toISOString());
+    await services.items.addMessage(itemId, null, "assistant", "interne Notiz", "text");
+    await services.db.run(
+      "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES ('sub_foreign', ?, 'run_foreign', '{\"cases\":[]}', '{}', 1, 'accepted', ?)",
+      [itemId, new Date().toISOString()],
+    );
+    await services.db.run(
+      "INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, status, started_at) VALUES ('run_foreign', ?, 'u', 'm', 'medium', 'accepted', ?)",
+      [itemId, new Date().toISOString()],
+    );
 
     // ben (clerk, nicht zugewiesen) wird an allen vier Endpunkten abgewiesen.
     for (const path of ["messages", "submissions", "tool-calls"]) {
@@ -330,8 +339,8 @@ describe("intake and assignment", () => {
 
   it("teamleader reassigns; clerks cannot assign others' items", async () => {
     const itemId = await createEmlItem(clerkCookie);
-    const anna = services.auth.listUsers().find((u) => u.name === "anna")!;
-    const ben = services.auth.listUsers().find((u) => u.name === "ben")!;
+    const anna = (await services.auth.listUsers()).find((u) => u.name === "anna")!;
+    const ben = (await services.auth.listUsers()).find((u) => u.name === "ben")!;
 
     const denied = await app.inject({
       method: "POST",
@@ -348,15 +357,15 @@ describe("intake and assignment", () => {
       payload: { user_id: ben.id },
     });
     expect(res.statusCode).toBe(200);
-    expect(services.items.getItem(itemId)?.assigned_user_id).toBe(ben.id);
+    expect((await services.items.getItem(itemId))?.assigned_user_id).toBe(ben.id);
     void anna;
   });
 
   it("clerks see only their own and unassigned items; teamleaders see all", async () => {
     await createEmlItem(clerkCookie); // anna's item
-    const ben = services.auth.listUsers().find((u) => u.name === "ben")!;
-    const keyUser = services.auth.createUser("mailer2", "system");
-    const apiKey = services.auth.rotateApiKey(keyUser.id)!;
+    const ben = (await services.auth.listUsers()).find((u) => u.name === "ben")!;
+    const keyUser = await services.auth.createUser("mailer2", "system");
+    const apiKey = (await services.auth.rotateApiKey(keyUser.id))!;
     await app.inject({
       method: "POST",
       url: "/api/v1/items",
@@ -433,7 +442,7 @@ describe("intake and assignment", () => {
       headers: authed(leaderCookie),
     });
     expect(ok.statusCode).toBe(200);
-    expect(services.items.getItem(itemId)).toBeUndefined();
+    expect(await services.items.getItem(itemId)).toBeUndefined();
   });
 });
 
@@ -450,12 +459,12 @@ describe("run → sign-off → export lifecycle", () => {
     expect(start.statusCode).toBe(202);
     const runId = (start.json() as { run_id: string }).run_id;
 
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      const item = services.items.getItem(itemId)!;
+      const item = (await services.items.getItem(itemId))!;
       if (item.status === "awaiting_signoff") break;
     }
-    const item = services.items.getItem(itemId)!;
+    const item = (await services.items.getItem(itemId))!;
     expect(item.status).toBe("awaiting_signoff");
 
     const run = await app.inject({
@@ -489,7 +498,7 @@ describe("run → sign-off → export lifecycle", () => {
       headers: authed(clerkCookie),
     });
     expect(signoff.statusCode).toBe(200);
-    expect(services.items.getItem(itemId)?.status).toBe("ready_for_export");
+    expect((await services.items.getItem(itemId))?.status).toBe("ready_for_export");
 
     // Batch export is a leadership action: clerks are refused, the
     // assigned clerk's own leadership check runs via teamleader below.
@@ -511,8 +520,8 @@ describe("run → sign-off → export lifecycle", () => {
     expect(exportRes.payload.length).toBeGreaterThan(100);
 
     // Export completes the item: „exportbereit“ → „exportiert“.
-    expect(services.items.getItem(itemId)?.status).toBe("exported");
-    expect(services.items.getItem(itemId)?.completed_at).not.toBeNull();
+    expect((await services.items.getItem(itemId))?.status).toBe("exported");
+    expect((await services.items.getItem(itemId))?.completed_at).not.toBeNull();
   });
 
   it("ask_user pauses the run and the answer continues it", async () => {
@@ -535,9 +544,9 @@ describe("run → sign-off → export lifecycle", () => {
 
     // wait for the question
     let messageId = "";
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      const messages = services.items.messagesFor(itemId);
+      const messages = await services.items.messagesFor(itemId);
       const question = messages.find((m) => m.kind === "question");
       if (question) {
         messageId = question.id;
@@ -545,7 +554,7 @@ describe("run → sign-off → export lifecycle", () => {
       }
     }
     expect(messageId).not.toBe("");
-    expect(services.items.getItem(itemId)?.status).toBe("awaiting_user");
+    expect((await services.items.getItem(itemId))?.status).toBe("awaiting_user");
 
     const answer = await app.inject({
       method: "POST",
@@ -555,12 +564,12 @@ describe("run → sign-off → export lifecycle", () => {
     });
     expect(answer.statusCode).toBe(200);
 
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+      if ((await services.items.getItem(itemId))?.status === "awaiting_signoff") break;
     }
-    expect(services.items.getItem(itemId)?.status).toBe("awaiting_signoff");
-    expect(services.runs.runById(runId)?.status).toBe("accepted");
+    expect((await services.items.getItem(itemId))?.status).toBe("awaiting_signoff");
+    expect((await services.runs.runById(runId))?.status).toBe("accepted");
 
     // Tool calls are persisted at event time and exposed for the chat stream:
     // the ask_user row carries its timestamp + summary and precedes the
@@ -583,7 +592,7 @@ describe("run → sign-off → export lifecycle", () => {
     // ask_user-Zusammenfassung ist bewusst leer — die Frageblase folgt im
     // Stream; keine Fragendopplung.
     expect(tools[0]?.args_summary ?? "").not.toContain("Welche Kostenart");
-    const question = services.items.messagesFor(itemId).find((m) => m.kind === "question")!;
+    const question = (await services.items.messagesFor(itemId)).find((m) => m.kind === "question")!;
     expect(tools[0]!.created_at! <= question.created_at).toBe(true);
   });
 
@@ -595,9 +604,9 @@ describe("run → sign-off → export lifecycle", () => {
       url: `/api/v1/items/${itemId}/runs`,
       headers: authed(clerkCookie),
     });
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+      if ((await services.items.getItem(itemId))?.status === "awaiting_signoff") break;
     }
 
     // Trace is admin-only and contains the whole review record as plaintext.
@@ -650,16 +659,16 @@ describe("run → sign-off → export lifecycle", () => {
       url: `/api/v1/items/${itemId}/runs`,
       headers: authed(clerkCookie),
     });
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+      if ((await services.items.getItem(itemId))?.status === "awaiting_signoff") break;
     }
     await app.inject({
       method: "POST",
       url: `/api/v1/items/${itemId}/signoff`,
       headers: authed(clerkCookie),
     });
-    expect(services.items.getItem(itemId)?.status).toBe("ready_for_export");
+    expect((await services.items.getItem(itemId))?.status).toBe("ready_for_export");
 
     const msg = await app.inject({
       method: "POST",
@@ -677,16 +686,17 @@ describe("run → sign-off → export lifecycle", () => {
       headers: authed(clerkCookie),
     });
     expect(rerun.statusCode).toBe(202);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+      if ((await services.items.getItem(itemId))?.status === "awaiting_signoff") break;
     }
-    expect(services.items.getItem(itemId)?.status).toBe("awaiting_signoff");
+    expect((await services.items.getItem(itemId))?.status).toBe("awaiting_signoff");
 
     // Alte Freigabe automatisch widerrufen, zwei akzeptierte Einreichungen.
-    const submissions = services.db.sqlite
-      .prepare("SELECT status FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at")
-      .all(itemId) as Array<{ status: string }>;
+    const submissions = (await services.db.all(
+      "SELECT status FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at",
+      [itemId],
+    )) as Array<{ status: string }>;
     expect(submissions.filter((s) => s.status === "accepted").length).toBe(2);
     expect(submissions.some((s) => s.status === "signed_off")).toBe(false);
 
@@ -723,9 +733,9 @@ describe("run → sign-off → export lifecycle", () => {
       url: `/api/v1/items/${itemId}/runs`,
       headers: authed(clerkCookie),
     });
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+      if ((await services.items.getItem(itemId))?.status === "awaiting_signoff") break;
     }
 
     // Rename: empty title refused, valid title persisted + audited.
@@ -743,7 +753,7 @@ describe("run → sign-off → export lifecycle", () => {
       payload: { title: "Neuer Vorgangsname" },
     });
     expect(rename.statusCode).toBe(200);
-    expect(services.items.getItem(itemId)?.title).toBe("Neuer Vorgangsname");
+    expect((await services.items.getItem(itemId))?.title).toBe("Neuer Vorgangsname");
 
     // Export preview over the accepted submission with the placeholder adapter.
     const preview = await app.inject({
@@ -901,31 +911,28 @@ describe("retention purge", () => {
   it("purges PII of finished items and clears orphaned OCR cache entries", async () => {
     const itemId = await createEmlItem(clerkCookie);
     const now = new Date();
-    services.items.setStatus(itemId, "exported");
-    services.db.sqlite
-      .prepare("UPDATE work_items SET completed_at = ? WHERE id = ?")
-      .run(new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString(), itemId);
+    await services.items.setStatus(itemId, "exported");
+    await services.db.run("UPDATE work_items SET completed_at = ? WHERE id = ?", [
+      new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString(),
+      itemId,
+    ]);
 
     // Proxy-PII, das in Grabstein-Zeilen landen würde: Freitext-Titel (Rename),
     // Audit-Detail (Rename kopiert den Titel), Werkzeugzusammenfassung
     // (Suchanfrage kann Namen zitieren) und Regelbefunde (Beträge/Daten).
-    services.items.renameItem(itemId, "Nachmeldung Müller, AZ 202618774", "tester");
+    await services.items.renameItem(itemId, "Nachmeldung Müller, AZ 202618774", "tester");
     const runId = "run_purgeprobe";
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO agent_runs (id, work_item_id, model, thinking_level, status, started_at) VALUES (?, ?, 'probe', 'low', 'accepted', ?)",
-      )
-      .run(runId, itemId, now.toISOString());
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, args_summary, created_at) VALUES (?, 0, 'search_text', 'd', 2, 5, 0, ?, ?)",
-      )
-      .run(runId, "„Mustermann, Klaus“", now.toISOString());
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES ('sub_purgeprobe', ?, ?, ?, ?, 1, 'accepted', ?)",
-      )
-      .run(
+    await services.db.run(
+      "INSERT INTO agent_runs (id, work_item_id, model, thinking_level, status, started_at) VALUES (?, ?, 'probe', 'low', 'accepted', ?)",
+      [runId, itemId, now.toISOString()],
+    );
+    await services.db.run(
+      "INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, args_summary, created_at) VALUES (?, 0, 'search_text', 'd', 2, 5, 0, ?, ?)",
+      [runId, "„Mustermann, Klaus“", now.toISOString()],
+    );
+    await services.db.run(
+      "INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at) VALUES ('sub_purgeprobe', ?, ?, ?, ?, 1, 'accepted', ?)",
+      [
         itemId,
         runId,
         JSON.stringify({ cases: [{ debtors: [{ name: { name1: "Mustermann" } }] }] }),
@@ -934,92 +941,105 @@ describe("retention purge", () => {
           warnings: [],
         }),
         now.toISOString(),
-      );
-
-    const fileRow = services.db.sqlite
-      .prepare("SELECT sha256 FROM files WHERE work_item_id = ? LIMIT 1")
-      .get(itemId) as { sha256: string };
-    const insert = services.db.sqlite.prepare(
-      "INSERT INTO ocr_results (sha256, page, langs, text, confidence, created_at) VALUES (?, ?, 'deu+eng', ?, 90, ?)",
+      ],
     );
-    insert.run(fileRow.sha256, 1, "erkannter Text mit PII", now.toISOString());
-    insert.run("live-sha", 1, "Text eines lebenden Dokuments", now.toISOString());
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO work_items (id, title, status, source, created_at, updated_at, metadata, attachment_types) VALUES ('other-item', 'Lebendes Dokument', 'preparsed', 'upload', ?, ?, '{}', '[]')",
-      )
-      .run(now.toISOString(), now.toISOString());
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO files (id, work_item_id, parent_file_id, filename, mime, size, sha256, storage_key, kind, doc_id, status) VALUES ('live-file', 'other-item', NULL, 'live.pdf', 'application/pdf', 1, 'live-sha', NULL, 'extracted', NULL, 'stored')",
-      )
-      .run();
+
+    const fileRow = (await services.db.get(
+      "SELECT sha256 FROM files WHERE work_item_id = ? LIMIT 1",
+      [itemId],
+    )) as { sha256: string };
+    const insert = (sha256: string, text: string) =>
+      services.db.run(
+        "INSERT INTO ocr_results (sha256, page, langs, text, confidence, created_at) VALUES (?, ?, 'deu+eng', ?, 90, ?)",
+        [sha256, 1, text, now.toISOString()],
+      );
+    await insert(fileRow.sha256, "erkannter Text mit PII");
+    await insert("live-sha", "Text eines lebenden Dokuments");
+    await services.db.run(
+      "INSERT INTO work_items (id, title, status, source, created_at, updated_at, metadata, attachment_types) VALUES ('other-item', 'Lebendes Dokument', 'preparsed', 'upload', ?, ?, '{}', '[]')",
+      [now.toISOString(), now.toISOString()],
+    );
+    await services.db.run(
+      "INSERT INTO files (id, work_item_id, parent_file_id, filename, mime, size, sha256, storage_key, kind, doc_id, status) VALUES ('live-file', 'other-item', NULL, 'live.pdf', 'application/pdf', 1, 'live-sha', NULL, 'extracted', NULL, 'stored')",
+    );
 
     const retention = new RetentionService(services.db, services.store, services.items);
-    const purged = retention.purgeExpired(14, now);
+    const purged = await retention.purgeExpired(14, now);
 
     expect(purged).toContain(itemId);
     expect(
-      services.db.sqlite
-        .prepare("SELECT COUNT(*) AS n FROM files WHERE work_item_id = ?")
-        .get(itemId)?.n,
+      (
+        (await services.db.get("SELECT COUNT(*) AS n FROM files WHERE work_item_id = ?", [
+          itemId,
+        ])) as { n: number }
+      ).n,
     ).toBe(0);
     expect(
-      services.db.sqlite
-        .prepare("SELECT COUNT(*) AS n FROM messages WHERE work_item_id = ?")
-        .get(itemId)?.n,
+      (
+        (await services.db.get("SELECT COUNT(*) AS n FROM messages WHERE work_item_id = ?", [
+          itemId,
+        ])) as { n: number }
+      ).n,
     ).toBe(0);
-    const submissions = services.db.sqlite
-      .prepare("SELECT iff_json, rule_json FROM iff_submissions WHERE work_item_id = ?")
-      .all(itemId) as Array<{ iff_json: string; rule_json: string }>;
+    const submissions = (await services.db.all(
+      "SELECT iff_json, rule_json FROM iff_submissions WHERE work_item_id = ?",
+      [itemId],
+    )) as Array<{ iff_json: string; rule_json: string }>;
     expect(submissions.length).toBe(1);
     expect(submissions[0]).toEqual({ iff_json: "{}", rule_json: "{}" });
     // Freitext-Zusammenfassungen sind redigiert; die Zählsäulen bleiben.
-    const toolRow = services.db.sqlite
-      .prepare("SELECT tool, args_summary, args_digest FROM tool_calls WHERE run_id = ?")
-      .get(runId) as { tool: string; args_summary: string | null; args_digest: string };
+    const toolRow = (await services.db.get(
+      "SELECT tool, args_summary, args_digest FROM tool_calls WHERE run_id = ?",
+      [runId],
+    )) as { tool: string; args_summary: string | null; args_digest: string };
     expect(toolRow.tool).toBe("search_text");
     expect(toolRow.args_summary).toBeNull();
     expect(toolRow.args_digest).toBe("d");
     // Grabstein: Titel redigiert, Metadaten weg, Lauf-Statistik bleibt.
-    const tombstone = services.db.sqlite
-      .prepare("SELECT title, purged_at, metadata FROM work_items WHERE id = ?")
-      .get(itemId) as { title: string; purged_at: string | null; metadata: string };
+    const tombstone = (await services.db.get(
+      "SELECT title, purged_at, metadata FROM work_items WHERE id = ?",
+      [itemId],
+    )) as { title: string; purged_at: string | null; metadata: string };
     expect(tombstone.title).toBe("(bereinigt)");
     expect(tombstone.purged_at).not.toBeNull();
     expect(tombstone.metadata).toBe("{}");
     // Audit-Fakten bleiben (Aktion/Akteur/Zeit), Freitext-Details nicht —
     // außer dem Purge-Eintrag selbst (retention=…, PII-frei).
-    const auditRows = services.db.sqlite
-      .prepare("SELECT action, detail FROM audit_log WHERE target = ?")
-      .all(itemId) as Array<{ action: string; detail: string }>;
+    const auditRows = (await services.db.all(
+      "SELECT action, detail FROM audit_log WHERE target = ?",
+      [itemId],
+    )) as Array<{ action: string; detail: string }>;
     expect(
       auditRows.some((a) => a.detail.includes("Müller") || a.detail.includes("202618774")),
     ).toBe(false);
     expect(auditRows.some((a) => a.action === "item.purge")).toBe(true);
     expect(
-      services.db.sqlite
-        .prepare("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = ?")
-        .get(fileRow.sha256)?.n,
+      (
+        (await services.db.get("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = ?", [
+          fileRow.sha256,
+        ])) as { n: number }
+      ).n,
     ).toBe(0);
     expect(
-      services.db.sqlite
-        .prepare("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = 'live-sha'")
-        .get()?.n,
+      (
+        (await services.db.get(
+          "SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = 'live-sha'",
+        )) as { n: number }
+      ).n,
     ).toBe(1);
   });
 
   it("manual deletion purges OCR cache entries of the deleted files", async () => {
     const itemId = await createEmlItem(clerkCookie);
     const now = new Date();
-    const fileRow = services.db.sqlite
-      .prepare("SELECT sha256 FROM files WHERE work_item_id = ? LIMIT 1")
-      .get(itemId) as { sha256: string };
-    services.db.sqlite
-      .prepare(
-        "INSERT INTO ocr_results (sha256, page, langs, text, confidence, created_at) VALUES (?, 1, 'deu+eng', 'erkannter Text mit PII', 90, ?)",
-      )
-      .run(fileRow.sha256, now.toISOString());
+    const fileRow = (await services.db.get(
+      "SELECT sha256 FROM files WHERE work_item_id = ? LIMIT 1",
+      [itemId],
+    )) as { sha256: string };
+    await services.db.run(
+      "INSERT INTO ocr_results (sha256, page, langs, text, confidence, created_at) VALUES (?, 1, 'deu+eng', 'erkannter Text mit PII', 90, ?)",
+      [fileRow.sha256, now.toISOString()],
+    );
     await app.inject({
       method: "POST",
       url: `/api/v1/items/${itemId}/assign`,
@@ -1033,9 +1053,11 @@ describe("retention purge", () => {
     });
     expect(ok.statusCode).toBe(200);
     expect(
-      services.db.sqlite
-        .prepare("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = ?")
-        .get(fileRow.sha256)?.n,
+      (
+        (await services.db.get("SELECT COUNT(*) AS n FROM ocr_results WHERE sha256 = ?", [
+          fileRow.sha256,
+        ])) as { n: number }
+      ).n,
     ).toBe(0);
   });
 });
@@ -1057,9 +1079,9 @@ describe("monitoring aggregates", () => {
       url: `/api/v1/items/${itemId}/runs`,
       headers: authed(clerkCookie),
     });
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      if (services.items.getItem(itemId)?.status === "awaiting_signoff") break;
+      if ((await services.items.getItem(itemId))?.status === "awaiting_signoff") break;
     }
     const usage = await app.inject({
       method: "GET",

@@ -19,9 +19,18 @@ import { formatQuestionContent, type ItemService, type WorkItem } from "./item-s
 export type Broadcaster = (itemId: string, envelope: Record<string, unknown>) => void;
 
 export interface RunExecutor {
-  model(): Model<never> | Model<any>;
+  /** Async-capable: the production executor reads settings per call. */
+  model(): Model<never> | Model<any> | Promise<Model<never> | Model<any>>;
   streamFn(): StreamFn;
-  thinkingLevel(): "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+  thinkingLevel():
+    | "off"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max"
+    | Promise<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max">;
 }
 
 export interface ResolvedAiSettings {
@@ -37,14 +46,19 @@ export interface ResolvedAiSettings {
  * overrides are applied by returning a shallow-patched model copy.
  */
 export function createPiExecutor(
-  getSettings: () => ResolvedAiSettings,
+  getSettings: () => Promise<ResolvedAiSettings>,
   envFallback: { provider: string; model: string },
-): RunExecutor & { resolveModel: (provider: string, modelId: string) => Model<any> | undefined } {
+): RunExecutor & {
+  resolveModel: (provider: string, modelId: string) => Promise<Model<any> | undefined>;
+} {
   const models = createModels();
 
-  const resolveModel = (provider: string, modelId: string): Model<any> | undefined => {
+  const resolveModel = async (
+    provider: string,
+    modelId: string,
+  ): Promise<Model<any> | undefined> => {
     if (!modelId) return undefined;
-    const settings = getSettings();
+    const settings = await getSettings();
     const model = models.getModel(provider, modelId);
     if (!model) return undefined;
     const baseUrlOverride = settings.baseUrls[provider];
@@ -52,25 +66,25 @@ export function createPiExecutor(
     return { ...(model as Model<any>), baseUrl: baseUrlOverride };
   };
 
-  const model = (): Model<any> => {
-    const settings = getSettings();
+  const model = async (): Promise<Model<any>> => {
+    const settings = await getSettings();
     if (!settings.model)
       throw new Error(
         "KI-Modell ist nicht konfiguriert — in der Verwaltung unter „Einstellungen“ setzen (oder CCH_PROVIDER/CCH_MODEL).",
       );
-    return (
-      resolveModel(settings.provider, settings.model) ??
-      (() => {
-        throw new Error(`model „${settings.model}“ not found for provider „${settings.provider}“`);
-      })()
-    );
+    const resolved = await resolveModel(settings.provider, settings.model);
+    if (!resolved) {
+      throw new Error(`model „${settings.model}“ not found for provider „${settings.provider}“`);
+    }
+    return resolved;
   };
 
   return {
     model,
     resolveModel,
     streamFn: () => models.streamSimple.bind(models) as unknown as StreamFn,
-    thinkingLevel: () => getSettings().thinkingLevel as ReturnType<RunExecutor["thinkingLevel"]>,
+    thinkingLevel: async () =>
+      (await getSettings()).thinkingLevel as ReturnType<RunExecutor["thinkingLevel"]>,
   };
 }
 
@@ -130,6 +144,7 @@ export class RunService {
   readonly #broadcaster: Broadcaster;
   readonly #executor: RunExecutor;
   readonly #options: RunServiceOptions;
+  readonly #inFlightRuns = new Map<string, Promise<void>>();
   readonly #pendingQuestions = new Map<string, PendingQuestion>();
   readonly #completionWaiters = new Map<string, () => void>();
   /** Run ids currently executing (concurrency cap + graceful shutdown). */
@@ -152,7 +167,7 @@ export class RunService {
   }
 
   /** Reply to a pending ask_user question posted into the chat. */
-  answerQuestion(itemId: string, messageId: string, reply: string): boolean {
+  async answerQuestion(itemId: string, messageId: string, reply: string): Promise<boolean> {
     const pending = [...this.#pendingQuestions.entries()].find(
       ([, p]) => p.messageId === messageId,
     );
@@ -160,7 +175,7 @@ export class RunService {
     const [runId, question] = pending;
     this.#pendingQuestions.delete(runId);
     if (question.timer) clearTimeout(question.timer);
-    this.#items.addMessage(itemId, runId, "user", reply, "answer");
+    await this.#items.addMessage(itemId, runId, "user", reply, "answer");
     this.#broadcaster(itemId, {
       type: "user_message",
       item_id: itemId,
@@ -168,33 +183,33 @@ export class RunService {
       payload: { content: reply },
     });
     question.resolve(reply);
-    const run = this.#db.sqlite.prepare("SELECT id FROM agent_runs WHERE id = ?").get(runId);
-    if (run) this.#items.setStatus(itemId, "running");
+    const run = await this.#db.get("SELECT id FROM agent_runs WHERE id = ?", [runId]);
+    if (run) await this.#items.setStatus(itemId, "running");
     return true;
   }
 
-  listExperiments(): ExperimentDefinition[] {
-    return (
-      this.#db.sqlite
-        .prepare("SELECT id, definition_json FROM experiments ORDER BY created_at")
-        .all() as Array<{ definition_json: string }>
-    ).map((r) => JSON.parse(r.definition_json) as ExperimentDefinition);
+  async listExperiments(): Promise<ExperimentDefinition[]> {
+    const rows = (await this.#db.all(
+      "SELECT id, definition_json FROM experiments ORDER BY created_at",
+    )) as Array<{ definition_json: string }>;
+    return rows.map((r) => JSON.parse(r.definition_json) as ExperimentDefinition);
   }
 
-  setExperiments(experiments: ExperimentDefinition[]): void {
-    this.#db.sqlite.prepare("DELETE FROM experiments").run();
+  async setExperiments(experiments: ExperimentDefinition[]): Promise<void> {
+    await this.#db.run("DELETE FROM experiments");
     for (const definition of experiments) {
-      this.#db.sqlite
-        .prepare("INSERT INTO experiments (id, definition_json, created_at) VALUES (?, ?, ?)")
-        .run(definition.id, JSON.stringify(definition), now());
+      await this.#db.run(
+        "INSERT INTO experiments (id, definition_json, created_at) VALUES (?, ?, ?)",
+        [definition.id, JSON.stringify(definition), now()],
+      );
     }
   }
 
-  #demoScriptFor(itemId: string): DemoScriptEntry | undefined {
+  async #demoScriptFor(itemId: string): Promise<DemoScriptEntry | undefined> {
     if (!this.#options.demoScripts || !this.#options.demoExecutor) return undefined;
-    const row = this.#db.sqlite
-      .prepare("SELECT metadata FROM work_items WHERE id = ?")
-      .get(itemId) as { metadata: string } | undefined;
+    const row = (await this.#db.get("SELECT metadata FROM work_items WHERE id = ?", [itemId])) as
+      | { metadata: string }
+      | undefined;
     if (!row) return undefined;
     const key = (JSON.parse(row.metadata) as { demo_script?: string }).demo_script;
     if (!key) return undefined;
@@ -211,23 +226,21 @@ export class RunService {
    * submission id, or undefined when nothing is signed off. Broadcast, audit
    * and item-status stay with the caller.
    */
-  revokeSignedOffSubmission(itemId: string): { id: string } | undefined {
-    const signedOff = this.#db.sqlite
-      .prepare(
-        "SELECT id FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-      )
-      .get(itemId) as { id: string } | undefined;
+  async revokeSignedOffSubmission(itemId: string): Promise<{ id: string } | undefined> {
+    const signedOff = (await this.#db.get(
+      "SELECT id FROM iff_submissions WHERE work_item_id = ? AND status = 'signed_off' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+      [itemId],
+    )) as { id: string } | undefined;
     if (!signedOff) return undefined;
-    this.#db.sqlite
-      .prepare(
-        "UPDATE iff_submissions SET status = 'accepted', signed_off_at = NULL, signed_off_by = NULL WHERE id = ?",
-      )
-      .run(signedOff.id);
+    await this.#db.run(
+      "UPDATE iff_submissions SET status = 'accepted', signed_off_at = NULL, signed_off_by = NULL WHERE id = ?",
+      [signedOff.id],
+    );
     return signedOff;
   }
 
   async startRun(itemId: string, userId: string | null): Promise<string | { error: string }> {
-    const item = this.#items.getItem(itemId);
+    const item = await this.#items.getItem(itemId);
     if (!item) return { error: "not found" };
     if (item.status === "running" || item.status === "queued")
       return { error: "a run is already active" };
@@ -236,24 +249,24 @@ export class RunService {
     const max = this.#options.maxConcurrentRuns;
     if (max !== undefined && this.#activeRuns.size >= max)
       return { error: `maximale parallele Läufe erreicht (${max}) — bitte kurz warten` };
-    const ingest = this.#items.ingestData(itemId);
+    const ingest = await this.#items.ingestData(itemId);
     if (!ingest) return { error: "item has no ingest data" };
 
     let rules: RuleContext;
     try {
-      rules = defaultRuleContext(this.#config.getEventCodes());
+      rules = defaultRuleContext(await this.#config.getEventCodes());
     } catch {
       rules = defaultRuleContext();
     }
 
-    const experiments = this.listExperiments();
+    const experiments = await this.listExperiments();
     // Seed = item id only: variant assignment is stable per item across
     // restarts and re-runs (auditable), not re-rolled on every attempt.
     const resolved = resolveVariant(experiments, itemId, item.attachment_types);
 
     // Demo mode: items whose metadata carries a `demo_script` key run against
     // the scripted executor instead of the production LLM.
-    const demoScript = this.#demoScriptFor(itemId);
+    const demoScript = await this.#demoScriptFor(itemId);
     const baseExecutor: RunExecutor =
       demoScript && this.#options.demoExecutor
         ? this.#options.demoExecutor.prepareDemoRun(demoScript)
@@ -261,9 +274,9 @@ export class RunService {
 
     // Variant overrides: model id resolved against the registry (provider from
     // the current AI settings), thinking level from the variant.
-    const ai = this.#config.getAiSettings();
-    let effectiveModel = baseExecutor.model();
-    let effectiveThinking = baseExecutor.thinkingLevel();
+    const ai = await this.#config.getAiSettings();
+    let effectiveModel = await baseExecutor.model();
+    let effectiveThinking = await baseExecutor.thinkingLevel();
     if (resolved?.variant.model) {
       const override = this.#options.resolveModel?.(ai.provider, resolved.variant.model);
       if (override) effectiveModel = override;
@@ -279,12 +292,10 @@ export class RunService {
     };
 
     const runId = `run_${uuid()}`;
-    this.#db.sqlite
-      .prepare(
-        `INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?)`,
-      )
-      .run(
+    await this.#db.run(
+      `INSERT INTO agent_runs (id, work_item_id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?)`,
+      [
         runId,
         itemId,
         userId,
@@ -293,7 +304,8 @@ export class RunService {
         resolved?.experiment.id ?? null,
         resolved?.variant.key ?? null,
         now(),
-      );
+      ],
+    );
 
     // Rework run on an item in review (awaiting sign-off or already signed
     // off): revoke the standing sign-off so the new run can produce a fresh
@@ -302,26 +314,27 @@ export class RunService {
     let itemContext: string | undefined;
     let firstUserMessage: string | undefined;
     if (item.status === "awaiting_signoff" || item.status === "ready_for_export") {
-      const signedOff = this.revokeSignedOffSubmission(itemId);
+      const signedOff = await this.revokeSignedOffSubmission(itemId);
       if (signedOff) {
         this.#broadcaster(itemId, { type: "signoff_revoked", item_id: itemId });
-        this.#items.audit(
+        await this.#items.audit(
           userId ?? "system",
           "item.signoff-revoke-for-rework",
           itemId,
           signedOff.id,
         );
       }
-      itemContext = this.chatContext(itemId);
+      itemContext = await this.chatContext(itemId);
       firstUserMessage =
         "Nimm die Rückfragen und Hinweise aus dem Vorgangs-Kontext auf, überarbeite dein IFF entsprechend und reiche es erneut über submit_iff ein.";
     }
 
-    this.#items.setStatus(itemId, "queued");
+    await this.#items.setStatus(itemId, "queued");
     this.#broadcaster(itemId, { type: "run_started", item_id: itemId, run_id: runId });
 
-    // Execute asynchronously; the HTTP call returns immediately.
-    void this.#execute(
+    // Execute asynchronously; the HTTP call returns immediately. The promise
+    // is tracked so tests and shutdown can wait for the write tail to settle.
+    const execution = this.#execute(
       runId,
       item,
       ingest,
@@ -332,13 +345,18 @@ export class RunService {
       resolved?.variant.disabledTools,
       itemContext,
       firstUserMessage,
-    ).catch((error: unknown) => {
-      this.#db.sqlite
-        .prepare(
+    ).catch(async (error: unknown) => {
+      // The run may fail after callers closed the database (test teardown,
+      // shutdown race) — the failure record is best-effort here.
+      try {
+        await this.#db.run(
           "UPDATE agent_runs SET status = 'failed', finished_at = ?, ended_reason = ? WHERE id = ?",
-        )
-        .run(now(), String(error).slice(0, 300), runId);
-      this.#items.setStatus(itemId, "failed");
+          [now(), String(error).slice(0, 300), runId],
+        );
+        await this.#items.setStatus(itemId, "failed");
+      } catch {
+        /* database already closed */
+      }
       const waiter = this.#completionWaiters.get(runId);
       if (waiter) {
         this.#completionWaiters.delete(runId);
@@ -351,7 +369,14 @@ export class RunService {
         payload: { error: String(error) },
       });
     });
+    this.#inFlightRuns.set(runId, execution);
+    void execution.finally(() => this.#inFlightRuns.delete(runId));
     return runId;
+  }
+
+  /** Resolves when no #execute tail is in flight anymore (teardown helper). */
+  async waitForIdle(): Promise<void> {
+    await Promise.allSettled([...this.#inFlightRuns.values()]);
   }
 
   async #execute(
@@ -370,7 +395,7 @@ export class RunService {
     const autoAnswerMs = this.#options.demoAutoAnswerMs ?? 0;
     const itemId = item.id;
     this.#activeRuns.add(runId);
-    this.#items.setStatus(itemId, "running");
+    await this.#items.setStatus(itemId, "running");
     this.#broadcaster(itemId, { type: "run_running", item_id: itemId, run_id: runId });
 
     const pendingAsk = new Map<string, PendingQuestion>();
@@ -378,29 +403,29 @@ export class RunService {
     // Tool calls are persisted at event time (timestamp + display summary) so
     // the chat can interleave them at their chronological position.
     let toolSeq = 0;
-    const insertTool = this.#db.sqlite.prepare(
-      `INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, tool_call_id, args_summary, created_at)
-       VALUES (?, ?, ?, ?, ?, NULL, 0, ?, ?, ?)`,
-    );
-    const finishTool = this.#db.sqlite.prepare(
-      "UPDATE tool_calls SET duration_ms = ?, is_error = ? WHERE run_id = ? AND tool_call_id = ?",
-    );
-    const onEvent = (event: AgentEvent): void => {
+    const onEvent = async (event: AgentEvent): Promise<void> => {
       if (event.type === "tool_execution_start") {
         const { digest, length } = argsDigest(event.args);
-        insertTool.run(
-          runId,
-          toolSeq++,
-          event.toolName,
-          digest,
-          length,
-          event.toolCallId,
-          describeToolArgs(event.toolName, event.args),
-          now(),
+        await this.#db.run(
+          `INSERT INTO tool_calls (run_id, seq, tool, args_digest, args_length, duration_ms, is_error, tool_call_id, args_summary, created_at)
+           VALUES (?, ?, ?, ?, ?, NULL, 0, ?, ?, ?)`,
+          [
+            runId,
+            toolSeq++,
+            event.toolName,
+            digest,
+            length,
+            event.toolCallId,
+            describeToolArgs(event.toolName, event.args),
+            now(),
+          ],
         );
       }
       if (event.type === "tool_execution_end") {
-        finishTool.run(event.durationMs ?? null, event.isError ? 1 : 0, runId, event.toolCallId);
+        await this.#db.run(
+          "UPDATE tool_calls SET duration_ms = ?, is_error = ? WHERE run_id = ? AND tool_call_id = ?",
+          [event.durationMs ?? null, event.isError ? 1 : 0, runId, event.toolCallId],
+        );
       }
       if (
         event.type === "message_end" &&
@@ -414,7 +439,7 @@ export class RunService {
           .map((c) => c.text ?? "")
           .join("\n")
           .trim();
-        if (text) this.#items.addMessage(itemId, runId, "assistant", text, "text");
+        if (text) await this.#items.addMessage(itemId, runId, "assistant", text, "text");
       }
       this.#broadcaster(itemId, {
         type: "agent_event",
@@ -427,7 +452,7 @@ export class RunService {
     // Extraction toggles are read per run — Verwaltung changes apply to the
     // next run without a restart. Both on = both tools registered, the model
     // chooses the path per document.
-    const extraction = this.#config.getExtraction();
+    const extraction = await this.#config.getExtraction();
     const ocr = extraction.ocr ? this.#options.ocr : undefined;
     const transcription = extraction.ai ? this.#options.transcription : undefined;
 
@@ -438,26 +463,26 @@ export class RunService {
         bundle: ingest.bundle,
         metadataSet: ingest.metadataSet,
         rules,
-        model: runExecutor.model() as never,
+        model: (await runExecutor.model()) as never,
         streamFn: runExecutor.streamFn(),
-        thinkingLevel: runExecutor.thinkingLevel(),
+        thinkingLevel: await runExecutor.thinkingLevel(),
         systemPromptPatch: promptPatch,
         disabledTools,
-        numberHints: this.#config.getNumberHints(),
+        numberHints: await this.#config.getNumberHints(),
         itemContext,
         firstUserMessage,
         ocr,
         transcription,
         callbacks: {
-          askUser: (question, options) => {
-            const messageId = this.#items.addMessage(
+          askUser: async (question, options) => {
+            const messageId = await this.#items.addMessage(
               itemId,
               runId,
               "assistant",
               JSON.stringify({ question, options }),
               "question",
             );
-            this.#items.setStatus(itemId, "awaiting_user");
+            await this.#items.setStatus(itemId, "awaiting_user");
             this.#broadcaster(itemId, {
               type: "question",
               item_id: itemId,
@@ -472,7 +497,7 @@ export class RunService {
                 // Auto-answer fallback: the presenter answering first wins.
                 const timer = setTimeout(
                   () => {
-                    this.answerQuestion(itemId, messageId, reply);
+                    void this.answerQuestion(itemId, messageId, reply);
                   },
                   autoAnswerMs > 0 ? autoAnswerMs : 600_000,
                 );
@@ -483,14 +508,12 @@ export class RunService {
               pendingAsk.set(runId, pending);
             });
           },
-          onSubmission: (iff, ruleResult, accepted) => {
+          onSubmission: async (iff, ruleResult, accepted) => {
             const submissionId = `sub_${uuid()}`;
-            this.#db.sqlite
-              .prepare(
-                `INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              )
-              .run(
+            await this.#db.run(
+              `INSERT INTO iff_submissions (id, work_item_id, run_id, iff_json, rule_json, accepted, status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
                 submissionId,
                 itemId,
                 runId,
@@ -499,8 +522,9 @@ export class RunService {
                 accepted ? 1 : 0,
                 accepted ? "accepted" : "rejected",
                 now(),
-              );
-            if (accepted) this.#items.setStatus(itemId, "awaiting_signoff");
+              ],
+            );
+            if (accepted) await this.#items.setStatus(itemId, "awaiting_signoff");
             this.#broadcaster(itemId, {
               type: "submission",
               item_id: itemId,
@@ -528,23 +552,23 @@ export class RunService {
     // Persist the run outcome, tool-call records and assistant narration.
     // ended_reason stays in a kept-forever column — bound it so provider
     // errors cannot smuggle document content into a permanent record.
-    this.#db.sqlite
-      .prepare(
-        "UPDATE agent_runs SET status = ?, finished_at = ?, usage_json = ?, turns = ?, ended_reason = ? WHERE id = ?",
-      )
-      .run(
+    await this.#db.run(
+      "UPDATE agent_runs SET status = ?, finished_at = ?, usage_json = ?, turns = ?, ended_reason = ? WHERE id = ?",
+      [
         result.status === "accepted" ? "accepted" : result.status,
         now(),
         JSON.stringify(result.usage),
         result.turns,
         result.endedReason?.slice(0, 300) ?? null,
         runId,
-      );
+      ],
+    );
+    const finalItem = await this.#items.getItem(itemId);
     if (
       result.status !== "accepted" &&
-      !["awaiting_user", "awaiting_signoff"].includes(this.#items.getItem(itemId)?.status ?? "")
+      !["awaiting_user", "awaiting_signoff"].includes(finalItem?.status ?? "")
     ) {
-      this.#items.setStatus(itemId, result.status === "failed" ? "failed" : "awaiting_user");
+      await this.#items.setStatus(itemId, result.status === "failed" ? "failed" : "awaiting_user");
     }
     this.#broadcaster(itemId, {
       type: "run_finished",
@@ -560,13 +584,13 @@ export class RunService {
   }
 
   /** Resolves when the given run finishes (accepted/awaiting_user/failed). */
-  runCompletion(runId: string): Promise<void> {
-    const run = this.runById(runId);
-    if (run && run.status !== "running") return Promise.resolve();
-    return new Promise((resolve) => this.#completionWaiters.set(runId, resolve));
+  async runCompletion(runId: string): Promise<void> {
+    const run = await this.runById(runId);
+    if (run && run.status !== "running") return;
+    await new Promise<void>((resolve) => this.#completionWaiters.set(runId, resolve));
   }
 
-  runById(runId: string):
+  async runById(runId: string): Promise<
     | {
         id: string;
         work_item_id: string;
@@ -575,21 +599,29 @@ export class RunService {
         turns: number;
         ended_reason: string | null;
       }
-    | undefined {
-    return this.#db.sqlite
-      .prepare(
-        "SELECT id, work_item_id, status, usage_json, turns, ended_reason FROM agent_runs WHERE id = ?",
-      )
-      .get(runId) as never;
+    | undefined
+  > {
+    return (await this.#db.get(
+      "SELECT id, work_item_id, status, usage_json, turns, ended_reason FROM agent_runs WHERE id = ?",
+      [runId],
+    )) as
+      | {
+          id: string;
+          work_item_id: string;
+          status: string;
+          usage_json: string;
+          turns: number;
+          ended_reason: string | null;
+        }
+      | undefined;
   }
 
   /** Recent chat tail as agent context for rework runs (PII bleibt im Vorgang). */
-  chatContext(itemId: string, maxMessages = 12): string {
-    const rows = this.#db.sqlite
-      .prepare(
-        "SELECT role, kind, content, created_at FROM messages WHERE work_item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
-      )
-      .all(itemId, maxMessages) as Array<{
+  async chatContext(itemId: string, maxMessages = 12): Promise<string> {
+    const rows = (await this.#db.all(
+      "SELECT role, kind, content, created_at FROM messages WHERE work_item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+      [itemId, maxMessages],
+    )) as Array<{
       role: string;
       kind: string;
       content: string;
@@ -608,20 +640,29 @@ export class RunService {
 ${lines}`;
   }
 
-  toolCallsFor(runId: string): Array<{
-    tool: string;
-    args_digest: string;
-    duration_ms: number | null;
-    is_error: number;
-    tool_call_id: string | null;
-    args_summary: string | null;
-    created_at: string | null;
-  }> {
-    return this.#db.sqlite
-      .prepare(
-        "SELECT tool, args_digest, duration_ms, is_error, tool_call_id, args_summary, created_at FROM tool_calls WHERE run_id = ? ORDER BY seq",
-      )
-      .all(runId) as never;
+  async toolCallsFor(runId: string): Promise<
+    Array<{
+      tool: string;
+      args_digest: string;
+      duration_ms: number | null;
+      is_error: number;
+      tool_call_id: string | null;
+      args_summary: string | null;
+      created_at: string | null;
+    }>
+  > {
+    return (await this.#db.all(
+      "SELECT tool, args_digest, duration_ms, is_error, tool_call_id, args_summary, created_at FROM tool_calls WHERE run_id = ? ORDER BY seq",
+      [runId],
+    )) as Array<{
+      tool: string;
+      args_digest: string;
+      duration_ms: number | null;
+      is_error: number;
+      tool_call_id: string | null;
+      args_summary: string | null;
+      created_at: string | null;
+    }>;
   }
 }
 

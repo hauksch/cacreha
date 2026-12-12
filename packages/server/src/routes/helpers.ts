@@ -54,7 +54,7 @@ export function makeGuards(services: AppServices): RouteGuards {
       }
       if (["teamleader", "admin"].includes(user.role)) return;
       const itemId = (request.params as { id?: string }).id;
-      const item = itemId ? services.items.getItem(itemId) : undefined;
+      const item = itemId ? await services.items.getItem(itemId) : undefined;
       if (item?.assigned_user_id !== user.id) {
         reply.code(403).send({ error: "item is not assigned to you" });
       }
@@ -69,7 +69,7 @@ export function makeGuards(services: AppServices): RouteGuards {
         return;
       }
       const itemId = (request.params as { id?: string }).id;
-      const item = itemId ? services.items.getItem(itemId) : undefined;
+      const item = itemId ? await services.items.getItem(itemId) : undefined;
       if (!item) {
         reply.code(404).send({ error: "not found" });
         return;

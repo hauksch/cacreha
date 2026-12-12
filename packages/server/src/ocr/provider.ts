@@ -131,11 +131,10 @@ export class ServerOcrProvider implements OcrProvider {
     sha256: string,
     page: number,
   ): Promise<{ text: string; confidence?: number } | null> {
-    const row = this.#db.sqlite
-      .prepare(
-        "SELECT text, confidence FROM ocr_results WHERE sha256 = ? AND page = ? AND langs = ?",
-      )
-      .get(sha256, page, this.#langs) as { text: string; confidence: number | null } | undefined;
+    const row = (await this.#db.get(
+      "SELECT text, confidence FROM ocr_results WHERE sha256 = ? AND page = ? AND langs = ?",
+      [sha256, page, this.#langs],
+    )) as { text: string; confidence: number | null } | undefined;
     if (!row) return null;
     this.#stats.hits++;
     return { text: row.text, confidence: row.confidence ?? undefined };
@@ -146,19 +145,11 @@ export class ServerOcrProvider implements OcrProvider {
     page: number,
     result: { text: string; confidence?: number },
   ): Promise<void> {
-    this.#db.sqlite
-      .prepare(
-        `INSERT INTO ocr_results (sha256, page, langs, text, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(sha256, page, langs) DO NOTHING`,
-      )
-      .run(
-        sha256,
-        page,
-        this.#langs,
-        result.text,
-        result.confidence ?? null,
-        new Date().toISOString(),
-      );
+    await this.#db.run(
+      `INSERT INTO ocr_results (sha256, page, langs, text, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(sha256, page, langs) DO NOTHING`,
+      [sha256, page, this.#langs, result.text, result.confidence ?? null, new Date().toISOString()],
+    );
   }
 
   async #runJob(

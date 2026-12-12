@@ -82,6 +82,8 @@ never in the commit flow; `npm run e2e:ai` is the cost-gated real-model eval.
 
 Deployment, environment variables, backups, shutdown behavior, crash recovery and
 security notes are collected in [docs/operations.md](./docs/operations.md); the
+production deployment (PostgreSQL + nginx + Podman containers) in
+[docs/deployment.md](./docs/deployment.md); the
 dependency & supply-chain review (inventory, audit posture, policies) lives in
 [docs/dependencies.md](./docs/dependencies.md). Short form:
 single-node process (`npm start`), `CCH_ADMIN_PASSWORD` on first boot, model configured

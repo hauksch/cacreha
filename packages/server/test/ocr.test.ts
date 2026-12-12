@@ -8,10 +8,11 @@ import { ServerOcrProvider } from "../src/ocr/provider.ts";
 
 const tempDirs: string[] = [];
 
-function makeProvider(langDir?: string): ServerOcrProvider {
+async function makeProvider(langDir?: string): Promise<ServerOcrProvider> {
   const dataDir = mkdtempSync(path.join(tmpdir(), "cch-ocr-"));
   tempDirs.push(dataDir);
   const db = new Db(dataDir);
+  await db.ready();
   return new ServerOcrProvider({ db, dataDir, langDir, langs: "deu+eng", concurrency: 2 });
 }
 
@@ -26,7 +27,7 @@ async function isAvailable(provider: ServerOcrProvider): Promise<boolean> {
 
 describe("ServerOcrProvider", () => {
   it("reports availability when language data is bundled", async () => {
-    const provider = makeProvider();
+    const provider = await makeProvider();
     const status = await provider.status();
     expect(status.available).toBe(true);
     if (status.available) expect(status.engine).toContain("deu+eng");
@@ -35,6 +36,7 @@ describe("ServerOcrProvider", () => {
   it("reports unavailable with a reason when language data is not resolvable", async () => {
     const dataDir = mkdtempSync(path.join(tmpdir(), "cch-ocr-empty-"));
     const db = new Db(dataDir);
+    await db.ready();
     // „xyz“ is not an installable language package → nothing can be prepared.
     const provider = new ServerOcrProvider({ db, dataDir, langs: "xyz", concurrency: 1 });
     const status = await provider.status();
@@ -43,7 +45,7 @@ describe("ServerOcrProvider", () => {
   });
 
   it("recognizes rendered PDF text end-to-end and caches the result", async () => {
-    const provider = makeProvider();
+    const provider = await makeProvider();
     const pdf = await makePdf(["Mandant 4711", "Rechnung RE-2026-041", "Betrag 1200,00 EUR"]);
 
     const first = await provider.ocrPdfPage("doc-x", 1, pdf);
@@ -63,7 +65,7 @@ describe("ServerOcrProvider", () => {
   }, 120_000);
 
   it("different documents are cached independently (miss both times)", async () => {
-    const provider = makeProvider();
+    const provider = await makeProvider();
     const a = await makePdf(["Dokument A 111"]);
     const b = await makePdf(["Dokument B 222"]);
     await provider.ocrPdfPage("doc-a", 1, a);
@@ -74,7 +76,7 @@ describe("ServerOcrProvider", () => {
   }, 120_000);
 
   it("recognizes image buffers directly", async () => {
-    const provider = makeProvider();
+    const provider = await makeProvider();
     const { PNG_1PX } = await import("../../ingest/test/fixtures.ts");
     // A 1px image yields (near-)empty text but must not crash.
     const result = await provider.ocrImage("doc-img", 1, PNG_1PX, "image/png");

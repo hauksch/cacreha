@@ -36,3 +36,36 @@ jobs:
       # Fully offline test suite (faux-provider agent e2e included).
       - run: npm run test
       - run: npm run build
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: cch
+          POSTGRES_PASSWORD: cch
+          POSTGRES_DB: cch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cch"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      CCH_TEST_DATABASE_URL: postgres://cch:cch@127.0.0.1:5432/cch
+    steps:
+      # SHA pinning (v6.0.0).
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+      # SHA pinning (v5.0.0).
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # The whole server suite runs against this driver when the env is set.
+      - run: npx vitest run packages/server
+      # Conformance slice for quick diagnosis.
+      - run: npx vitest run packages/server/test/postgres.conformance.test.ts

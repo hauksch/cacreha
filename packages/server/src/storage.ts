@@ -31,7 +31,7 @@ export class FileStore {
   }
 
   /** Registers a stored file row and writes the bytes. */
-  addFile(input: {
+  async addFile(input: {
     itemId: string;
     parentId?: string | null;
     filename: string;
@@ -40,15 +40,13 @@ export class FileStore {
     data: Buffer;
     kind: "source" | "extracted";
     docId?: string | null;
-  }): string {
+  }): Promise<string> {
     const fileId = `file_${crypto.randomUUID().replaceAll("-", "")}`;
     const storageKey = this.store(input.itemId, input.sha256, input.filename, input.data);
-    this.#db.sqlite
-      .prepare(
-        `INSERT INTO files (id, work_item_id, parent_file_id, filename, mime, size, sha256, storage_key, kind, doc_id, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'stored')`,
-      )
-      .run(
+    await this.#db.run(
+      `INSERT INTO files (id, work_item_id, parent_file_id, filename, mime, size, sha256, storage_key, kind, doc_id, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'stored')`,
+      [
         fileId,
         input.itemId,
         input.parentId ?? null,
@@ -59,11 +57,12 @@ export class FileStore {
         storageKey,
         input.kind,
         input.docId ?? null,
-      );
+      ],
+    );
     return fileId;
   }
 
-  addFileRowOnly(input: {
+  async addFileRowOnly(input: {
     itemId: string;
     filename: string;
     mime: string;
@@ -71,14 +70,12 @@ export class FileStore {
     sha256: string;
     kind: string;
     docId: string | null;
-  }): string {
+  }): Promise<string> {
     const fileId = `file_${crypto.randomUUID().replaceAll("-", "")}`;
-    this.#db.sqlite
-      .prepare(
-        `INSERT INTO files (id, work_item_id, parent_file_id, filename, mime, size, sha256, storage_key, kind, doc_id, status)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, 'stored')`,
-      )
-      .run(
+    await this.#db.run(
+      `INSERT INTO files (id, work_item_id, parent_file_id, filename, mime, size, sha256, storage_key, kind, doc_id, status)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, 'stored')`,
+      [
         fileId,
         input.itemId,
         input.filename,
@@ -87,23 +84,32 @@ export class FileStore {
         input.sha256,
         input.kind,
         input.docId,
-      );
+      ],
+    );
     return fileId;
   }
 
-  filesForItem(itemId: string): Array<{
-    id: string;
-    filename: string;
-    storage_key: string | null;
-    sha256: string;
-    doc_id: string | null;
-    kind: string;
-  }> {
-    return this.#db.sqlite
-      .prepare(
-        "SELECT id, filename, storage_key, sha256, doc_id, kind FROM files WHERE work_item_id = ?",
-      )
-      .all(itemId) as never;
+  async filesForItem(itemId: string): Promise<
+    Array<{
+      id: string;
+      filename: string;
+      storage_key: string | null;
+      sha256: string;
+      doc_id: string | null;
+      kind: string;
+    }>
+  > {
+    return (await this.#db.all(
+      "SELECT id, filename, storage_key, sha256, doc_id, kind FROM files WHERE work_item_id = ?",
+      [itemId],
+    )) as Array<{
+      id: string;
+      filename: string;
+      storage_key: string | null;
+      sha256: string;
+      doc_id: string | null;
+      kind: string;
+    }>;
   }
 
   purgeItem(itemId: string): void {

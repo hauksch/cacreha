@@ -11,8 +11,12 @@ import { formatQuestionContent, type ItemService } from "./item-service.ts";
 const RULE = "═".repeat(78);
 const SECTION = "─".repeat(78);
 
-export function buildItemTrace(db: Db, items: ItemService, itemId: string): string | null {
-  const item = items.getItem(itemId);
+export async function buildItemTrace(
+  db: Db,
+  items: ItemService,
+  itemId: string,
+): Promise<string | null> {
+  const item = await items.getItem(itemId);
   if (!item) return null;
   const out: string[] = [];
 
@@ -26,7 +30,7 @@ export function buildItemTrace(db: Db, items: ItemService, itemId: string): stri
   out.push(`Export:    ${new Date().toISOString()}`);
   out.push(RULE);
 
-  const ingest = items.ingestData(itemId);
+  const ingest = await items.ingestData(itemId);
   out.push("", `── DATEIEN ──`);
   if (ingest) {
     for (const m of ingest.bundle.manifest) {
@@ -38,11 +42,10 @@ export function buildItemTrace(db: Db, items: ItemService, itemId: string): stri
     out.push("(keine Ingest-Daten — Quelldateien wurden bereits gelöscht)");
   }
 
-  const runs = db.sqlite
-    .prepare(
-      "SELECT id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at, finished_at, usage_json, turns, ended_reason FROM agent_runs WHERE work_item_id = ? ORDER BY started_at, rowid",
-    )
-    .all(itemId) as Array<Record<string, unknown>>;
+  const runs = (await db.all(
+    "SELECT id, user_id, model, thinking_level, experiment_id, variant_key, status, started_at, finished_at, usage_json, turns, ended_reason FROM agent_runs WHERE work_item_id = ? ORDER BY started_at, rowid",
+    [itemId],
+  )) as Array<Record<string, unknown>>;
   out.push("", `── AGENT-LÄUFE (${runs.length}) ──`);
   for (const run of runs) {
     out.push(
@@ -56,11 +59,10 @@ export function buildItemTrace(db: Db, items: ItemService, itemId: string): stri
   }
   if (runs.length === 0) out.push("(keine Läufe)");
 
-  const messages = db.sqlite
-    .prepare(
-      "SELECT role, kind, content, created_at FROM messages WHERE work_item_id = ? ORDER BY created_at, rowid",
-    )
-    .all(itemId) as Array<{ role: string; kind: string; content: string; created_at: string }>;
+  const messages = (await db.all(
+    "SELECT role, kind, content, created_at FROM messages WHERE work_item_id = ? ORDER BY created_at, rowid",
+    [itemId],
+  )) as Array<{ role: string; kind: string; content: string; created_at: string }>;
   out.push("", `── VERLAUF / CHAT (${messages.length}) ──`);
   for (const m of messages) {
     const content = m.kind === "question" ? formatQuestionContent(m.content) : m.content;
@@ -76,13 +78,12 @@ export function buildItemTrace(db: Db, items: ItemService, itemId: string): stri
   }
   if (messages.length === 0) out.push("(keine Nachrichten)");
 
-  const tools = db.sqlite
-    .prepare(
-      `SELECT tc.run_id, tc.tool, tc.args_summary, tc.duration_ms, tc.is_error, tc.created_at
-       FROM tool_calls tc WHERE tc.run_id IN (SELECT id FROM agent_runs WHERE work_item_id = ?)
-       ORDER BY tc.created_at, tc.id`,
-    )
-    .all(itemId) as Array<Record<string, unknown>>;
+  const tools = (await db.all(
+    `SELECT tc.run_id, tc.tool, tc.args_summary, tc.duration_ms, tc.is_error, tc.created_at
+     FROM tool_calls tc WHERE tc.run_id IN (SELECT id FROM agent_runs WHERE work_item_id = ?)
+     ORDER BY tc.created_at, tc.id`,
+    [itemId],
+  )) as Array<Record<string, unknown>>;
   out.push("", `── WERKZEUGAUFRUFE (${tools.length}) ──`);
   for (const t of tools) {
     out.push(
@@ -93,11 +94,10 @@ export function buildItemTrace(db: Db, items: ItemService, itemId: string): stri
   }
   if (tools.length === 0) out.push("(keine Werkzeugaufrufe)");
 
-  const submissions = db.sqlite
-    .prepare(
-      "SELECT id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at, signed_off_by FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at, rowid",
-    )
-    .all(itemId) as Array<Record<string, unknown>>;
+  const submissions = (await db.all(
+    "SELECT id, run_id, iff_json, rule_json, accepted, status, created_at, signed_off_at, signed_off_by FROM iff_submissions WHERE work_item_id = ? ORDER BY created_at, rowid",
+    [itemId],
+  )) as Array<Record<string, unknown>>;
   out.push("", `── IFF-EINREICHUNGEN (${submissions.length}) ──`);
   for (const s of submissions) {
     out.push(
@@ -121,11 +121,10 @@ export function buildItemTrace(db: Db, items: ItemService, itemId: string): stri
   }
   if (submissions.length === 0) out.push("(keine Einreichungen)");
 
-  const audit = db.sqlite
-    .prepare(
-      "SELECT actor_id, action, detail, created_at FROM audit_log WHERE target = ? OR detail LIKE ? ORDER BY id",
-    )
-    .all(itemId, `%${itemId}%`) as Array<Record<string, unknown>>;
+  const audit = (await db.all(
+    "SELECT actor_id, action, detail, created_at FROM audit_log WHERE target = ? OR detail LIKE ? ORDER BY id",
+    [itemId, `%${itemId}%`],
+  )) as Array<Record<string, unknown>>;
   if (audit.length > 0) {
     out.push("", `── AUDIT (${audit.length}) ──`);
     for (const a of audit) {
