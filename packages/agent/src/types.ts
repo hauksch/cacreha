@@ -53,6 +53,24 @@ export const DEFAULT_RUN_LIMITS: RunLimits = {
 
 export type RunStatus = "accepted" | "awaiting_user" | "failed";
 
+/**
+ * Side-request client for AI transcription: sends a page image to a
+ * configurable vision model and returns its text. The image never enters the
+ * agent's own conversation — only the transcription text does. Implemented
+ * server-side (API keys stay there); the tool receives it injected.
+ */
+export interface TranscribeClient {
+  /** Availability for status output (model id or the reason it is off). */
+  status(): Promise<{ available: true; model: string } | { available: false; reason: string }>;
+  /** One transcription request: image in, text out. Throws on failure. */
+  transcribe(input: {
+    docId: string;
+    image: Buffer;
+    mimeType: string;
+    prompt?: string;
+  }): Promise<{ text: string; model: string }>;
+}
+
 export interface SubmissionRecord {
   iff: Iff;
   result: RuleCheckResult;

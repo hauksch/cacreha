@@ -10,6 +10,33 @@ export interface AiSettings {
   baseUrls: Record<string, string>;
 }
 
+/** Endpoint for the AI transcription tool — wire style, model, key location. */
+export interface TranscriptionSettings {
+  /** Wire format of the endpoint: Anthropic Messages or OpenAI Chat Completions. */
+  apiStyle: "anthropic" | "openai";
+  /** Model id at that endpoint (deployment-specific, never hard-coded). */
+  model: string;
+  /** API root, e.g. https://api.anthropic.com or https://api.z.ai/api/paas/v4 */
+  baseUrl: string;
+  /** NAME of the environment variable carrying the API key (key never stored). */
+  apiKeyEnv: string;
+  /** Default task when the agent does not supply one. */
+  promptDefault: string;
+  /** Text truncation limit for returned transcriptions. */
+  maxChars: number;
+}
+
+/** Which extraction paths are registered as agent tools. */
+export interface ExtractionSettings {
+  /** Local Tesseract OCR (ocr_status/ocr_page). */
+  ocr: boolean;
+  /** AI transcription via the configured endpoint (transcribe_document). */
+  ai: boolean;
+}
+
+export const DEFAULT_TRANSCRIBE_PROMPT =
+  "Transkribiere den Text dieses Dokuments vollständig, inklusive Kopf- und Fußzeilen. Gib Beträge und Daten genau so wieder, wie sie im Dokument stehen.";
+
 /**
  * Deployment configuration (event codes, AI settings, retention). Stored in
  * the config table as JSON; admin-editable at runtime with env fallbacks.
@@ -115,6 +142,49 @@ export class ConfigService {
       clientPattern: patch.clientPattern ?? current.clientPattern,
     };
     this.setConfig("number_hints", next);
+    return next;
+  }
+
+  /** AI transcription endpoint (Verwaltung-editable; key stays in the env). */
+  getTranscription(): TranscriptionSettings {
+    const stored = (this.getConfig("transcription") ?? {}) as Partial<TranscriptionSettings>;
+    return {
+      apiStyle: stored.apiStyle === "anthropic" ? "anthropic" : "openai",
+      model: stored.model ?? "",
+      baseUrl: stored.baseUrl ?? "",
+      apiKeyEnv: stored.apiKeyEnv ?? "",
+      promptDefault: stored.promptDefault ?? DEFAULT_TRANSCRIBE_PROMPT,
+      maxChars: stored.maxChars ?? 20_000,
+    };
+  }
+
+  setTranscription(patch: Partial<TranscriptionSettings>): TranscriptionSettings {
+    const current = this.getTranscription();
+    const next: TranscriptionSettings = {
+      apiStyle: patch.apiStyle ?? current.apiStyle,
+      model: patch.model ?? current.model,
+      baseUrl: patch.baseUrl ?? current.baseUrl,
+      apiKeyEnv: patch.apiKeyEnv ?? current.apiKeyEnv,
+      promptDefault: patch.promptDefault ?? current.promptDefault,
+      maxChars: patch.maxChars ?? current.maxChars,
+    };
+    this.setConfig("transcription", next);
+    return next;
+  }
+
+  /** Extraction tool toggles (both on → the model chooses the path). */
+  getExtraction(): ExtractionSettings {
+    const stored = (this.getConfig("extraction") ?? {}) as Partial<ExtractionSettings>;
+    return { ocr: stored.ocr ?? true, ai: stored.ai ?? false };
+  }
+
+  setExtraction(patch: Partial<ExtractionSettings>): ExtractionSettings {
+    const current = this.getExtraction();
+    const next: ExtractionSettings = {
+      ocr: patch.ocr ?? current.ocr,
+      ai: patch.ai ?? current.ai,
+    };
+    this.setConfig("extraction", next);
     return next;
   }
 

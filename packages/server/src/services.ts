@@ -1,5 +1,6 @@
-import type { OcrProvider } from "@cch/agent";
+import type { OcrProvider, TranscribeClient } from "@cch/agent";
 import { AuthService } from "./auth.ts";
+import { isFreshDatabase } from "./bootstrap.ts";
 import { ClientService } from "./client-service.ts";
 import type { ServerConfig } from "./config.ts";
 import { ConfigService } from "./config-service.ts";
@@ -19,6 +20,7 @@ import type {
 } from "./run-service.ts";
 import { RunService } from "./run-service.ts";
 import { FileStore } from "./storage.ts";
+import { createTranscriptionClient } from "./transcription/client.ts";
 import { WsHub } from "./ws.ts";
 
 export interface AppServices {
@@ -50,6 +52,8 @@ export interface CreateAppServicesOptions {
   demoInfo?: AppServices["demoInfo"];
   /** Broadcaster override (tests); defaults to the WsHub. */
   broadcaster?: Broadcaster;
+  /** Transcription client override (tests); defaults to the config-driven HTTP client. */
+  transcription?: TranscribeClient;
 }
 
 export interface AppBootstrap {
@@ -58,6 +62,8 @@ export interface AppBootstrap {
   store: FileStore;
   runs: RunService;
   queue: QueueService;
+  /** True when the database had no users/config/items at construction time. */
+  freshDatabase: boolean;
 }
 
 /**
@@ -69,6 +75,9 @@ export function createAppServices(
   opts: CreateAppServicesOptions,
 ): AppBootstrap {
   const db = new Db(config.dataDir);
+  // Detected before ConfigService construction (it seeds event_codes into the
+  // config table) — this is what gates the first-boot bootstrap file.
+  const freshDatabase = isFreshDatabase(db);
   const store = new FileStore(config.dataDir, db);
   const configService = new ConfigService(db);
   const auth = new AuthService(db);
@@ -89,8 +98,13 @@ export function createAppServices(
     concurrency: config.ocrConcurrency,
   });
 
+  const transcription: TranscribeClient =
+    opts.transcription ??
+    createTranscriptionClient({ getSettings: () => configService.getTranscription() });
+
   const runs = new RunService(db, items, configService, broadcaster, opts.runExecutor, {
     ocr,
+    transcription,
     demoExecutor: opts.demoExecutor,
     demoScripts: opts.demoScripts,
     demoAutoAnswerMs: opts.demoAutoAnswerMs,
@@ -117,5 +131,5 @@ export function createAppServices(
     demoInfo: opts.demoInfo,
   };
 
-  return { services, db, store, runs, queue };
+  return { services, db, store, runs, queue, freshDatabase };
 }

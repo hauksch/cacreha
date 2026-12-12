@@ -604,11 +604,39 @@ function SettingsTab() {
   const [systemUsers, setSystemUsers] = useState<User[]>([]);
   const [newKey, setNewKey] = useState("");
   const [status, setStatus] = useState("");
+  const [transcription, setTranscription] = useState<{
+    apiStyle: "anthropic" | "openai";
+    model: string;
+    baseUrl: string;
+    apiKeyEnv: string;
+    promptDefault: string;
+    maxChars: number;
+  }>({
+    apiStyle: "openai",
+    model: "",
+    baseUrl: "",
+    apiKeyEnv: "",
+    promptDefault: "",
+    maxChars: 20000,
+  });
+  const [extraction, setExtraction] = useState<{ ocr: boolean; ai: boolean }>({
+    ocr: true,
+    ai: false,
+  });
+  const [extractionStatus, setExtractionStatus] = useState("");
 
   const refresh = useCallback(() => {
     api
       .getAiConfig()
       .then(setAi)
+      .catch(() => {});
+    api
+      .getTranscription()
+      .then(setTranscription)
+      .catch(() => {});
+    api
+      .getExtraction()
+      .then(setExtraction)
       .catch(() => {});
     api
       .usersDetailed()
@@ -634,6 +662,30 @@ function SettingsTab() {
     } catch (err) {
       setStatus((err as Error).message);
     }
+  };
+
+  const saveTranscription = () => {
+    api
+      .patchTranscription(transcription)
+      .then((next) => {
+        setTranscription(next);
+        setExtractionStatus(
+          "KI-Transkription gespeichert — gilt für neu gestartete Runs und Aufrufe.",
+        );
+      })
+      .catch((err: Error) => setExtractionStatus(err.message));
+  };
+
+  const saveExtraction = (patch: { ocr?: boolean; ai?: boolean }) => {
+    api
+      .patchExtraction(patch)
+      .then((next) => {
+        setExtraction(next);
+        setExtractionStatus(
+          `Extraktion gespeichert — OCR: ${next.ocr ? "an" : "aus"}, KI-Transkription: ${next.ai ? "an" : "aus"} (beide an = der Agent wählt pro Dokument).`,
+        );
+      })
+      .catch((err: Error) => setExtractionStatus(err.message));
   };
 
   return (
@@ -746,6 +798,91 @@ function SettingsTab() {
             Alles speichern
           </button>
           {status && <span className="kv">{status}</span>}
+        </div>
+      </div>
+
+      <div className="panel">
+        <h4>Dokument-Erkennung (Scans &amp; Bilder)</h4>
+        <p className="kv">
+          Legt fest, welche Wege der Agent zum Lesen von Bilddokumenten bekommt — beide Wege an
+          bedeutet: der Agent wählt pro Dokument. Die KI-Transkription sendet das Bild an den hier
+          konfigurierten Endpunkt; der API-Key kommt ausschließlich aus der genannten
+          Umgebungsvariablen und wird nie gespeichert.
+        </p>
+        <div className="right wrap">
+          <label className="kv">
+            Lokales OCR:
+            <input
+              type="checkbox"
+              checked={extraction.ocr}
+              onChange={(e) => saveExtraction({ ocr: e.target.checked })}
+            />
+          </label>
+          <label className="kv">
+            KI-Transkription:
+            <input
+              type="checkbox"
+              checked={extraction.ai}
+              onChange={(e) => saveExtraction({ ai: e.target.checked })}
+            />
+          </label>
+        </div>
+        <h4 style={{ marginTop: 14 }}>Transkriptions-Endpunkt</h4>
+        <div className="right wrap">
+          <label className="kv">
+            API-Stil:
+            <select
+              value={transcription.apiStyle}
+              onChange={(e) =>
+                setTranscription({
+                  ...transcription,
+                  apiStyle: e.target.value as "anthropic" | "openai",
+                })
+              }
+            >
+              <option value="openai">OpenAI (Chat Completions)</option>
+              <option value="anthropic">Anthropic (Messages)</option>
+            </select>
+          </label>
+          <label className="kv">
+            Modell:
+            <input
+              value={transcription.model}
+              onChange={(e) => setTranscription({ ...transcription, model: e.target.value })}
+              style={{ width: 220 }}
+            />
+          </label>
+          <label className="kv">
+            Base-URL (leer = Standard des Stils):
+            <input
+              value={transcription.baseUrl}
+              onChange={(e) => setTranscription({ ...transcription, baseUrl: e.target.value })}
+              style={{ width: 280 }}
+            />
+          </label>
+          <label className="kv">
+            API-Key-Umgebungsvariable:
+            <input
+              value={transcription.apiKeyEnv}
+              onChange={(e) => setTranscription({ ...transcription, apiKeyEnv: e.target.value })}
+              placeholder="z. B. ZAI_API_KEY"
+              style={{ width: 200 }}
+            />
+          </label>
+        </div>
+        <label className="kv" style={{ display: "block", marginTop: 8 }}>
+          Standard-Aufgabe (wenn der Agent keine angibt):
+          <textarea
+            style={{ width: "100%", minHeight: 60 }}
+            value={transcription.promptDefault}
+            onChange={(e) => setTranscription({ ...transcription, promptDefault: e.target.value })}
+          />
+        </label>
+        <div className="right" style={{ marginTop: 8 }}>
+          <button type="button" className="primary" onClick={saveTranscription}>
+            Speichern
+          </button>
+          {extractionStatus && <span className="kv">{extractionStatus}</span>}
         </div>
       </div>
 

@@ -12,6 +12,8 @@ import { makeEml, makePdf } from "../../ingest/test/fixtures.ts";
 import { assignVariant, type ExperimentDefinition, resolveVariant } from "../src/ab.ts";
 import { buildSystemPrompt, FIRST_USER_MESSAGE } from "../src/prompt.ts";
 import { type RunCaseAgentOptions, runCaseAgent } from "../src/run.ts";
+import type { OcrProvider } from "../src/tools/ocr.ts";
+import type { TranscribeClient } from "../src/types.ts";
 
 let faux: ReturnType<typeof fauxProvider>;
 let models: ReturnType<typeof createModels>;
@@ -219,6 +221,88 @@ describe("runCaseAgent — offline happy path", () => {
     expect(attempt?.isError).toBe(true);
     expect(result.toolCalls.some((t) => t.tool === "submit_iff")).toBe(true);
     expect(result.status).toBe("accepted");
+  });
+});
+
+describe("extraction tool toggles (OCR / AI transcription)", () => {
+  const PNG = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(32, 1),
+  ]);
+
+  async function makeImageBundle() {
+    return ingestFiles([{ filename: "scan.png", data: PNG }]);
+  }
+
+  const stubTranscription: TranscribeClient = {
+    status: async () => ({ available: true, model: "stub-vision" }),
+    transcribe: async () => ({ text: "SCANTEXT", model: "stub-vision" }),
+  };
+
+  const stubOcr: OcrProvider = {
+    ocrImage: async () => ({ text: "LOCAL-OCR", confidence: 0.9 }),
+    status: async () => ({ available: true, engine: "stub-ocr" }),
+  };
+
+  it("registers no extraction tools without provider or client", async () => {
+    const bundle = await makeImageBundle();
+    scriptOf([
+      fauxAssistantMessage([fauxToolCall("ocr_page", { doc_id: "doc-0000", page: 1 })], {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage("ohne extraktion", { stopReason: "stop" }),
+    ]);
+    const result = await runCaseAgent(baseOptions({ bundle }));
+    const attempt = result.toolCalls.find((t) => t.tool === "ocr_page");
+    expect(attempt?.isError).toBe(true);
+  });
+
+  it("registers transcribe_document when a transcription client is present", async () => {
+    const bundle = await makeImageBundle();
+    scriptOf([
+      fauxAssistantMessage([fauxToolCall("transcribe_document", { doc_id: "doc-0000" })], {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage([fauxToolCall("submit_iff", VALID_IFF)], { stopReason: "toolUse" }),
+      fauxAssistantMessage("fertig", { stopReason: "stop" }),
+    ]);
+    const result = await runCaseAgent(baseOptions({ bundle, transcription: stubTranscription }));
+    const attempt = result.toolCalls.find((t) => t.tool === "transcribe_document");
+    expect(attempt?.isError).toBe(false);
+    expect(attempt?.argsDigest).toBeTruthy();
+    expect(result.status).toBe("accepted");
+  });
+
+  it("registers both paths with both toggles on — the model chooses", async () => {
+    const bundle = await makeImageBundle();
+    scriptOf([
+      fauxAssistantMessage([fauxToolCall("ocr_status", { doc_id: "doc-0000" })], {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage([fauxToolCall("transcribe_document", { doc_id: "doc-0000" })], {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage([fauxToolCall("submit_iff", VALID_IFF)], { stopReason: "toolUse" }),
+      fauxAssistantMessage("fertig", { stopReason: "stop" }),
+    ]);
+    const result = await runCaseAgent(
+      baseOptions({ bundle, ocr: stubOcr, transcription: stubTranscription }),
+    );
+    expect(result.toolCalls.map((t) => t.tool)).toContain("ocr_status");
+    expect(result.toolCalls.map((t) => t.tool)).toContain("transcribe_document");
+    expect(result.status).toBe("accepted");
+  });
+
+  it("extraction hint reflects the enabled paths", () => {
+    const both = buildSystemPrompt({ metadataSet: "", extractionMode: "both" });
+    expect(both).toContain("Dokumente lesen (Scans/Bilder)");
+    expect(both).toContain("ocr_page");
+    expect(both).toContain("transcribe_document");
+    const aiOnly = buildSystemPrompt({ metadataSet: "", extractionMode: "ai" });
+    expect(aiOnly).toContain("transcribe_document");
+    expect(aiOnly).not.toContain("ocr_page");
+    const none = buildSystemPrompt({ metadataSet: "" });
+    expect(none).not.toContain("Dokumente lesen (Scans/Bilder)");
   });
 });
 

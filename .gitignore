@@ -9,5 +9,6 @@ data/*
 coverage/
 .DS_Store
 secrets/
+bootstrap.json
 .zcode/
 *.traineddata

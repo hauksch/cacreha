@@ -1,0 +1,27 @@
+{
+  "admin": { "name": "admin", "password": "bitte-starke-passphrase-verwenden" },
+  "users": [
+    { "name": "lea", "role": "teamleader", "password": "leinachts-12-Stunden" },
+    { "name": "anna", "role": "clerk", "password": "anna-anders-44" },
+    { "name": "mailer", "role": "system" }
+  ],
+  "clients": [{ "clientno": "4711", "name": "Muster Inkasso GmbH" }],
+  "ai": {
+    "provider": "anthropic",
+    "model": "claude-sonnet-4-5",
+    "thinkingLevel": "medium"
+  },
+  "transcription": {
+    "apiStyle": "openai",
+    "model": "ein-bildfaehiges-modell",
+    "baseUrl": "https://gateway.example.com/v1",
+    "apiKeyEnv": "TRANSCRIBE_API_KEY",
+    "maxChars": 20000
+  },
+  "extraction": { "ocr": true, "ai": true },
+  "retentionDays": 14,
+  "numberHints": {
+    "casePattern": "^\\d{2}\\d{5}111$",
+    "clientPattern": "^111\\d{7}$"
+  }
+}

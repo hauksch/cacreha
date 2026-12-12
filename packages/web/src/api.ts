@@ -299,6 +299,34 @@ export const api = {
       thinkingLevel: string;
       baseUrls: Record<string, string>;
     }>("PATCH", "/api/v1/config/ai", patch),
+  getTranscription: () =>
+    request<{
+      apiStyle: "anthropic" | "openai";
+      model: string;
+      baseUrl: string;
+      apiKeyEnv: string;
+      promptDefault: string;
+      maxChars: number;
+    }>("GET", "/api/v1/config/transcription"),
+  patchTranscription: (patch: {
+    apiStyle?: "anthropic" | "openai";
+    model?: string;
+    baseUrl?: string;
+    apiKeyEnv?: string;
+    promptDefault?: string;
+    maxChars?: number;
+  }) =>
+    request<{
+      apiStyle: "anthropic" | "openai";
+      model: string;
+      baseUrl: string;
+      apiKeyEnv: string;
+      promptDefault: string;
+      maxChars: number;
+    }>("PATCH", "/api/v1/config/transcription", patch),
+  getExtraction: () => request<{ ocr: boolean; ai: boolean }>("GET", "/api/v1/config/extraction"),
+  patchExtraction: (patch: { ocr?: boolean; ai?: boolean }) =>
+    request<{ ocr: boolean; ai: boolean }>("PATCH", "/api/v1/config/extraction", patch),
   patchConfig: (patch: { retentionDays?: number }) =>
     request<{ retentionDays: number }>("PATCH", "/api/v1/config", patch),
   getExportAdapter: () => request<ExportAdapterConfig>("GET", "/api/v1/config/export-adapter"),

@@ -304,6 +304,72 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: RouteContext): vo
     },
   );
 
+  // ---- AI transcription endpoint + extraction toggles ---------------------------
+  app.get("/api/v1/config/transcription", { preHandler: guards.requireUser("admin") }, async () =>
+    services.configService.getTranscription(),
+  );
+
+  app.patch(
+    "/api/v1/config/transcription",
+    { preHandler: guards.requireUser("admin") },
+    async (request, reply) => {
+      const body = request.body as Partial<{
+        apiStyle: string;
+        model: string;
+        baseUrl: string;
+        apiKeyEnv: string;
+        promptDefault: string;
+        maxChars: number;
+      }>;
+      if (body.apiStyle !== undefined && !["anthropic", "openai"].includes(body.apiStyle)) {
+        return reply.code(400).send({ error: "apiStyle muss anthropic oder openai sein" });
+      }
+      if (body.maxChars !== undefined && (!Number.isFinite(body.maxChars) || body.maxChars < 200)) {
+        return reply.code(400).send({ error: "maxChars muss eine Zahl ≥ 200 sein" });
+      }
+      const next = services.configService.setTranscription({
+        apiStyle: body.apiStyle as "anthropic" | "openai" | undefined,
+        model: body.model?.trim(),
+        baseUrl: body.baseUrl?.trim(),
+        apiKeyEnv: body.apiKeyEnv?.trim(),
+        promptDefault: body.promptDefault?.trim(),
+        maxChars: body.maxChars,
+      });
+      services.items.audit(
+        request.user!.id,
+        "config.transcription",
+        "",
+        `style=${next.apiStyle} model=${next.model} keyEnv=${next.apiKeyEnv}`,
+      );
+      return next;
+    },
+  );
+
+  app.get("/api/v1/config/extraction", { preHandler: guards.requireUser("admin") }, async () =>
+    services.configService.getExtraction(),
+  );
+
+  app.patch(
+    "/api/v1/config/extraction",
+    { preHandler: guards.requireUser("admin") },
+    async (request, reply) => {
+      const body = request.body as Partial<{ ocr: boolean; ai: boolean }>;
+      for (const key of ["ocr", "ai"] as const) {
+        if (body[key] !== undefined && typeof body[key] !== "boolean") {
+          return reply.code(400).send({ error: `${key} muss true oder false sein` });
+        }
+      }
+      const next = services.configService.setExtraction(body);
+      services.items.audit(
+        request.user!.id,
+        "config.extraction",
+        "",
+        `ocr=${next.ocr} ai=${next.ai}`,
+      );
+      return next;
+    },
+  );
+
   // ---- number pattern hints (agent prompt injection) ---------------------------
   app.get("/api/v1/config/number-hints", { preHandler: guards.requireUser("admin") }, async () =>
     services.configService.getNumberHints(),

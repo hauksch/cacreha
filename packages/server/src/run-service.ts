@@ -6,6 +6,7 @@ import {
   type OcrProvider,
   resolveVariant,
   runCaseAgent,
+  type TranscribeClient,
 } from "@cch/agent";
 import { defaultRuleContext, type RuleContext } from "@cch/domain";
 import type { AgentEvent, StreamFn } from "@earendil-works/pi-agent-core";
@@ -105,6 +106,8 @@ export interface DemoAwareExecutor {
 export interface RunServiceOptions {
   /** OCR provider handed to agent runs (in-application Tesseract pool). */
   ocr?: OcrProvider;
+  /** AI transcription side-request client (transcribe_document tool). */
+  transcription?: TranscribeClient;
   /** Resolve a variant model override against the LLM registry. */
   resolveModel?: (provider: string, modelId: string) => Model<any> | undefined;
   /** Used only for items whose metadata carries a `demo_script` key. */
@@ -421,6 +424,13 @@ export class RunService {
       });
     };
 
+    // Extraction toggles are read per run — Verwaltung changes apply to the
+    // next run without a restart. Both on = both tools registered, the model
+    // chooses the path per document.
+    const extraction = this.#config.getExtraction();
+    const ocr = extraction.ocr ? this.#options.ocr : undefined;
+    const transcription = extraction.ai ? this.#options.transcription : undefined;
+
     let result: AgentRunResult;
     try {
       result = await runCaseAgent({
@@ -436,7 +446,8 @@ export class RunService {
         numberHints: this.#config.getNumberHints(),
         itemContext,
         firstUserMessage,
-        ocr: this.#options.ocr,
+        ocr,
+        transcription,
         callbacks: {
           askUser: (question, options) => {
             const messageId = this.#items.addMessage(

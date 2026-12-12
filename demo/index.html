@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>casecreationharness — Demo</title>
-<meta name="description" content="Geführter Demo-Durchlauf: Vorgänge per KI-Agent zu IFF-Fällen, mit Rückfragen, Regelprüfung und Freigabe." />
+<meta name="description" content="Eingehende Post wird automatisch zu fertigen Fällen für die Fachanwendung — mit Rückfragen, Regelprüfung und menschlicher Freigabe." />
 <style>
   :root {
     --bg: #12161d;
@@ -34,7 +34,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 4vh 6vw;
+    padding: 3vh 4vw 11vh;
     opacity: 0;
     visibility: hidden;
     transform: translateX(24px);
@@ -44,73 +44,68 @@
   .slide.active { opacity: 1; visibility: visible; transform: none; }
   .slide.prev { transform: translateX(-24px); }
 
+  /* Abschnitts-Überzeile: die Gruppe, zu der die Folie gehört. */
   .kicker {
     color: var(--accent);
     font-size: 13px;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.22em;
     text-transform: uppercase;
     font-weight: 700;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   h1 { font-size: clamp(34px, 5.4vw, 62px); line-height: 1.08; letter-spacing: -0.02em; }
-  h2 { font-size: clamp(24px, 3.2vw, 38px); line-height: 1.15; letter-spacing: -0.01em; margin-bottom: 14px; }
-  p.lead { color: var(--muted); font-size: clamp(16px, 1.6vw, 20px); line-height: 1.6; max-width: 60ch; }
+  h2 { font-size: clamp(22px, 2.6vw, 32px); line-height: 1.2; letter-spacing: -0.01em; margin-bottom: 10px; }
+  p.lead { color: var(--muted); font-size: clamp(16px, 1.6vw, 20px); line-height: 1.6; max-width: 62ch; }
   .shot {
     display: block;
-    width: 100%;
-    max-width: min(1150px, 92vw);
+    width: auto;
     height: auto;
-    border-radius: 12px;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 10px;
     border: 1px solid var(--line);
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
-    margin: 14px auto 12px;
   }
-  .points { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; max-width: 1150px; }
+  .points { display: flex; gap: 26px; flex-wrap: wrap; justify-content: center; max-width: 1300px; }
   .points span {
     color: var(--muted);
-    font-size: 14.5px;
-    line-height: 1.5;
+    font-size: 14px;
+    line-height: 1.45;
   }
   .points b { color: var(--text); font-weight: 600; }
   .points span::before { content: "› "; color: var(--accent); font-weight: 700; }
 
-  /* Bild-Folien: drei Zonen mit stabilen Höhen — Kopfzeile, Bild, Punkte.
-     Nichts verschiebt sich beim Blättern, egal wie lang Titel/Punkte umbrechen. */
+  /* Bild-Folien: drei Zonen mit stabilen Höhen — Abschnitt, Bild, Kernpunkte.
+     Das Bild bekommt den größten Teil der Folie; nichts verschiebt sich. */
   .slide.block {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     justify-items: center;
     align-items: center;
-    gap: 10px;
-    padding-bottom: 12vh;
+    gap: 8px;
   }
   .slide.block .head { text-align: center; }
   .slide.block h2 {
     margin-bottom: 0;
-    min-height: 2.3em; /* Platz für zwei Zeilen — Einzeiler sitzen zentriert in derselben Zone */
+    min-height: 2.4em; /* zwei Zeilen Reserve — Einzeiler sitzen zentriert */
     display: flex;
     align-items: center;
     justify-content: center;
   }
   .slide.block .shot {
-    height: auto;
-    width: auto;
-    max-height: 100%;
-    max-width: 100%;
-    margin: 0;
     justify-self: center;
     align-self: center;
   }
   .slide.block .points {
     width: 100%;
-    height: 112px; /* feste Höhe (schlägt der längste Caption-Satz ein) — das Bild bekommt immer denselben Platz */
+    height: 42px; /* zwei Caption-Zeilen, fest — das Bild bekommt immer denselben Platz */
     align-content: center;
   }
 
   /* Titelfolie */
   .title-slide { text-align: center; }
-  .title-slide .sub { margin-top: 18px; }
-  .title-slide .badges { margin-top: 34px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .title-slide .sub { margin-top: 16px; }
+  .title-slide .badges { margin-top: 30px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
   .badge {
     border: 1px solid var(--line);
     background: var(--panel);
@@ -132,11 +127,11 @@
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
 
-  /* Abschlussslide */
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; max-width: 1050px; width: 100%; margin-top: 26px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  /* Kartenraster (Ablauf, Abschluss) */
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; max-width: 1080px; width: 100%; margin-top: 24px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 15px 17px; text-align: left; }
   .card h3 { font-size: 15px; margin-bottom: 6px; color: var(--accent); }
-  .card p { color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .card p { color: var(--muted); font-size: 13.5px; line-height: 1.55; }
 
   /* Navigation */
   .hud {
@@ -164,6 +159,7 @@
   .counter { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13.5px; }
   .hint { color: var(--muted); font-size: 12.5px; }
   .progress { position: fixed; top: 0; left: 0; height: 3px; background: var(--accent); z-index: 5; transition: width 0.25s ease; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; display: inline-block; }
 </style>
 </head>
 <body>
@@ -171,227 +167,212 @@
 
 <section class="slide title-slide">
   <div class="glow"></div>
-  <div class="kicker">Geführter Demo-Durchlauf</div>
+  <div class="kicker">Produkt-Demo</div>
   <h1>casecreationharness</h1>
-  <p class="lead sub">Vorgänge (E-Mails, PDFs, Scans, Tabellen) werden von einem KI-Agenten zu
-  IFF-Fällen verarbeitet — mit Rückfragen statt Raten, Regelprüfung vor der Freigabe
-  und menschlichem Sign-off vor dem Export.</p>
+  <p class="lead sub">Eingehende Post — E-Mails, Scans, Tabellen — wird automatisch zu fertigen
+  Fällen für Ihre Fachanwendung. Ihre Mitarbeitenden prüfen und geben frei;
+  die eingebaute Prüfung stellt sicher, dass nichts Unstimmiges durchgeht.</p>
   <div class="badges">
-    <span class="badge"><b>Demo-Modus</b> — deterministisch, offline, reset bei Neustart</span>
-    <span class="badge"><b>Stack</b> Fastify · SQLite · pi-ai · React</span>
+    <span class="badge"><b>Menschliche Freigabe</b> vor jedem Export</span>
+    <span class="badge"><b>Offline demonstrierbar</b> — dieser Ablauf ist echt aufgezeichnet</span>
     <span class="badge"><b>Quelle</b> <a href="https://github.com/hauksch/cacreha" target="_blank" rel="noreferrer">github.com/hauksch/cacreha</a></span>
   </div>
 </section>
 
 <section class="slide title-slide">
   <div class="glow"></div>
-  <div class="kicker">Ablauf</div>
-  <h2>Was in den nächsten 14 Bildern passiert</h2>
-  <p class="lead sub">Zwei Rollen fahren den Prozess: die Sachbearbeitung leiht dem Agenten den
-  Vorgang aus, die Teamleitung prüft und gibt frei.</p>
+  <div class="kicker">So läuft ein Vorgang</div>
+  <h2>Vier Schritte, ein Durchlauf</h2>
   <div class="grid2">
-    <div class="card"><h3>1 — intake & agent</h3><p>Vorgang anlegen, Agent starten: Werkzeuge lesen Dokumente, OCR erkennt den Scan, der Agent fasst einen Fall zusammen.</p></div>
-    <div class="card"><h3>2 — Rückfragen</h3><p>Bei echten Unklarheiten fragt der Agent nach — als Chatfrage mit Antwort-Optionen, nicht als Raterei.</p></div>
-    <div class="card"><h3>3 — Regelprüfung</h3><p>Jedes IFF wird sofort gegen die Fachregeln geprüft. Verstöße kommen als Werkzeug-Feedback zurück und werden korrigiert.</p></div>
-    <div class="card"><h3>4 — Freigabe & Export</h3><p>Die Fallübersicht steht neben dem Quelldokument. Erst die menschliche Freigabe, dann der konvertierte Export.</p></div>
+    <div class="card"><h3>1 — Post geht ein</h3><p>Eine E-Mail mit Anhang, ein eingescannter Brief oder eine Forderungsliste wird ein Vorgang.</p></div>
+    <div class="card"><h3>2 — Der Agent erfasst</h3><p>Er liest die Unterlagen und erstellt daraus vollständige Fälle: Schuldner, Beträge, Termine, Belege.</p></div>
+    <div class="card"><h3>3 — Rückfrage statt Raterei</h3><p>Bei Unklarheiten fragt der Agent Ihre Mitarbeitenden — mit Antwort-Optionen zum Anklicken.</p></div>
+    <div class="card"><h3>4 — Prüfen &amp; freigeben</h3><p>Die eingebaute Regelprüfung fängt Fehler ab. Freigabe immer durch Menschen, dann Export.</p></div>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 1</div>
-    <h2>Anmelden — Demo-Zugänge für jede Rolle</h2>
+    <div class="kicker">Der Vorgang</div>
+    <h2>Der Überblick bleibt gewahrt</h2>
   </div>
-  <img class="shot" src="./img/01-anmeldung.webp" alt="Anmeldeseite mit Demo-Zugängen admin, lea, anna, ben" loading="lazy" />
+  <img class="shot" src="./img/02-vorgaenge.webp" alt="Vorgangsliste mit Status-Badges und Filtern" />
   <div class="points">
-    <span><b>admin</b> — Verwaltung, Benutzer, Konfiguration</span>
-    <span><b>lea</b> — Teamleitung: sieht alles, gibt frei</span>
-    <span><b>anna / ben</b> — Sachbearbeitung: eigene + nicht zugewiesene Vorgänge</span>
+    <span>Jeder Vorgang mit klarem Status — von der Eingangspost bis zum Export</span>
+    <span>Suchen, filtern, <b>mehrere Vorgänge auf einmal starten</b></span>
+    <span>Offen oder abgeschlossen: nichts geht verloren</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 2</div>
-    <h2>Vorgangsliste — der Arbeitsbestand</h2>
+    <div class="kicker">Der Vorgang</div>
+    <h2>Alles an einem Ort</h2>
   </div>
-  <img class="shot" src="./img/02-vorgaenge.webp" alt="Vorgangsliste mit zehn Vorgängen und Status-Badges" loading="lazy" />
+  <img class="shot" src="./img/03-arbeitsplatz.webp" alt="Arbeitsplatz: Bearbeitung links, Mail mit Anhang rechts" />
   <div class="points">
-    <span><b>Gruppenfilter</b> statt zehn Rohzuständen (In Bearbeitung, Prüfung nötig, Exportbereit …)</span>
-    <span>Titelsuche, Mehrfachauswahl mit <b>Bulk-Start</b> und Warteschlange</span>
-    <span>Status-Badges zeigen den Lebenslauf: aufbereitet → läuft → wartet auf Freigabe → exportbereit</span>
+    <span>Unterlagen links, das entstehende <b>Ergebnis rechts daneben</b> — kein Fensterwechseln</span>
+    <span>Anhänge wie Rechnungs-PDFs werden direkt im Vorgang angezeigt</span>
+    <span>Eingebettete Inhalte werden isoliert dargestellt — ohne aktive Skripte</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 3</div>
-    <h2>Arbeitsplatz — Chat links, Quelldokument rechts</h2>
+    <div class="kicker">Der Agent arbeitet</div>
+    <h2>Jeder Schritt ist sichtbar</h2>
   </div>
-  <img class="shot" src="./img/03-arbeitsplatz.webp" alt="Arbeitsplatz mit Chat links und Mail-Vorschau samt PDF-Anhang rechts" loading="lazy" />
+  <img class="shot" src="./img/04-agent-lauf.webp" alt="Laufender Agent mit sichtbaren Arbeitsschritten" />
   <div class="points">
-    <span>Die extrahierte Mail mit <b>Anhang rechnung.pdf</b> wird inline gerendert</span>
-    <span>Mail-HTML nur im <b>skriptfreien Sandbox-iFrame</b> mit eigener CSP</span>
-    <span>Metadaten (System-Prompt-Zusatz) sind einblendbar — Nachvollziehbarkeit, was der Agent „sieht“</span>
+    <span>Welche Unterlage gelesen, welche Stelle gesucht wurde — <b>live sichtbar</b></span>
+    <span>Die Vorschau springt automatisch zu der Stelle, die gerade geprüft wird</span>
+    <span>Kein Blackbox-Ergebnis: die Herkunft jeder Angabe ist nachvollziehbar</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 4</div>
-    <h2>Agent starten — jeder Werkzeugaufruf ist sichtbar</h2>
+    <div class="kicker">Der Agent arbeitet</div>
+    <h2>Fertige Fälle zum Gegenlesen</h2>
   </div>
-  <img class="shot" src="./img/04-agent-lauf.webp" alt="Laufender Agent: Werkzeugzeilen Textsuche und Dokument lesen im Chat" loading="lazy" />
+  <img class="shot" src="./img/05-ergebnis.webp" alt="Erstellter Fall als übersichtliche Karte neben der Originalrechnung" />
   <div class="points">
-    <span>Werkzeugzeilen erscheinen <b>chronologisch im Chat</b> (live per WebSocket)</span>
-    <span>Der Dokument-Bereich <b>folgt dem Agenten</b>: „Dokument lesen“ schaltet die Vorschau auf die gelesene Seite</span>
-    <span>Kein Server-Roundtrip nötig — der Stream kommt aus demselben Prozess</span>
+    <span>Schuldner, Betrag, Belegnummer, Termin — als <b>klare Karte</b></span>
+    <span>Prüfung direkt neben der Originalrechnung, nicht gegen eine Blackbox</span>
+    <span>Der Agent fasst zusammen, was er angelegt hat</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 5</div>
-    <h2>Ergebnis: das IFF als reviewbare Karte</h2>
+    <div class="kicker">Der Agent arbeitet</div>
+    <h2>Auch komplexe Konstellationen</h2>
   </div>
-  <img class="shot" src="./img/05-ergebnis.webp" alt="Angenommene IFF-Karte mit Fallübersicht neben der PDF-Rechnung" loading="lazy" />
+  <img class="shot" src="./img/11-schuldnermeinschaft.webp" alt="Fall mit zwei Debitoren aus einer Mahnung an eine Schuldnermeinschaft" />
   <div class="points">
-    <span>„IFF eingereicht — angenommen“ mit <b>Fallübersicht</b>: Debitor, Ereignisse, Beträge</span>
-    <span>Prüfung <b>gegen das Original</b> im selben Blick — nicht gegen eine schwarze Box</span>
-    <span>Der Zusammenfassungstext des Agenten schließt den Lauf ab</span>
+    <span>Schuldnermeinschaften: <b>beide Personen</b> werden korrekt als Debitoren erfasst</span>
+    <span>Der gemeinsame Hauptschuldner entsteht erst beim Export — nach den Vorgaben des Briefkopfs</span>
+    <span>Zu lange Namen werden sauber aufgeteilt oder gemeldet, nie still abgeschnitten</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 6</div>
-    <h2>Export-Vorschau — die Konvertierung vor der Freigabe</h2>
+    <div class="kicker">Der Agent arbeitet</div>
+    <h2>Eine Tabelle, viele Fälle</h2>
   </div>
-  <img class="shot" src="./img/06-export-vorschau.webp" alt="Export-Vorschau mit generiertem caseExport-XML" loading="lazy" />
+  <img class="shot" src="./img/12-sammelliste.webp" alt="Drei Fälle, erstellt aus einer Forderungstabelle" />
   <div class="points">
-    <span>Die aktive Konvertierung erzeugt das <b>caseExport-XML</b>, das der Batch-Export liefern würde</span>
-    <span>Konvertierungskript + XSD sind in der <b>Verwaltung</b> konfigurierbar, mit eingebauter Testsuite</span>
-    <span>Kein Überraschungs-Export: der Sachbearbeiter sieht das Ergebnis vor dem Sign-off</span>
+    <span>Eine Forderungsliste wird zu <b>mehreren vollständigen Fällen</b></span>
+    <span>Jede Zeile: eigener Debitor, eigene Belegnummer, eigener Betrag</span>
+    <span>Die Tabellen-Ansicht blättert mit — auch größere Listen bleiben bedienbar</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 7</div>
-    <h2>Der Agent fragt zurück — mit Antwort-Optionen</h2>
+    <div class="kicker">Der Agent fragt</div>
+    <h2>Der Agent fragt, statt zu raten</h2>
   </div>
-  <img class="shot" src="./img/07-rueckfrage-optionen.webp" alt="Rückfrage nach OCR mit zwei Antwort-Optionen als Buttons" loading="lazy" />
+  <img class="shot" src="./img/07-rueckfrage-optionen.webp" alt="Rückfrage mit zwei Antwort-Optionen zum Anklicken" />
   <div class="points">
-    <span><b>OCR (3,0 s)</b> hat den Scan erkannt; der Agent bestätigt die erkannten Angaben, statt zu raten</span>
-    <span>Die Rückfrage erscheint <b>einmal</b> — als Fragebubbles mit klickbaren Optionen</span>
-    <span>Antworten über die Optionen <b>oder</b> das Chatfeld — der Agent pausiert bis zur Antwort</span>
+    <span>Unklare Angaben werden zur <b>Rückfrage mit Antwort-Optionen</b></span>
+    <span>Erst nach Bestätigung geht es weiter — geraten wird nie</span>
+    <span>Die Antwort fließt direkt in den Fall ein</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 8</div>
-    <h2>Nach der Bestätigung: der Fall aus dem Scan</h2>
+    <div class="kicker">Der Agent fragt</div>
+    <h2>Auch eingescannte Post wird zum Fall</h2>
   </div>
-  <img class="shot" src="./img/08-ocr-ergebnis.webp" alt="Angenommenes IFF für Erika Musterfrau neben dem gescannten Anschreiben" loading="lazy" />
+  <img class="shot" src="./img/08-ocr-ergebnis.webp" alt="Fall aus einem eingescannten Brief, Original daneben" />
   <div class="points">
-    <span>Aus dem Bild-Anhang wird ein vollständiger Fall: <b>Debitor, Belegnr., Betrag, Datum</b></span>
-    <span>Die Fragebubbles zeigen den beantworteten Zustand inkl. gewählter Antwort</span>
-    <span>OCR-Cache nach <b>Inhaltshash</b> — wiederholte Seiten sind sofort da</span>
+    <span>Texterkennung liest den gescannten Brief — <b>Schuldner, Beleg, Betrag</b></span>
+    <span>Die erkannten Angaben werden bestätigt, bevor der Fall entsteht</span>
+    <span>Das Original bleibt daneben sichtbar</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 9</div>
-    <h2>Regelprüfung greift: Zahlung übersteigt die Forderung</h2>
+    <div class="kicker">Geprüfte Qualität</div>
+    <h2>Fehler werden abgefangen — vor der Freigabe</h2>
   </div>
-  <img class="shot" src="./img/09-regelverstoess.webp" alt="Abgelehnte IFF-Karte mit Regelverstoß R-BALANCE-EXCEEDED" loading="lazy" />
+  <img class="shot" src="./img/09-regelverstoess.webp" alt="Zurückgewiesener Entwurf: Zahlung übersteigt die Forderung" />
   <div class="points">
-    <span>Der erste Entwurf bucht 1.500 € Zahlung auf 1.000 € Forderung — <b>R-BALANCE-EXCEEDED</b></span>
-    <span>Der Verstoß kommt als <b>Werkzeug-Ergebnis</b> zurück: Pflichtfeld-Fehler, nicht stiller Fehlkauf</span>
-    <span>Bis zu drei Korrekturversuche, danach übergibt der Agent an die Sachbearbeitung</span>
+    <span>Jeder Fall wird gegen Ihre Geschäftsregeln geprüft: <b>Saldo, Vorzeichen, Pflichtfelder</b></span>
+    <span>Hier: eine Zahlung übersteigt die Forderung — der Entwurf wird zurückgewiesen</span>
+    <span>Nichts Unstimmiges erreicht die Freigabe</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 10</div>
-    <h2>Korrigiert und wieder eingereicht</h2>
+    <div class="kicker">Geprüfte Qualität</div>
+    <h2>Korrigiert — mit Begründung</h2>
   </div>
-  <img class="shot" src="./img/10-korrektur.webp" alt="Angenommenes IFF mit korrigierter Zahlung und Zusammenfassung" loading="lazy" />
+  <img class="shot" src="./img/10-korrektur.webp" alt="Korrigierter Fall mit Erklärung im Verlauf" />
   <div class="points">
-    <span>Saldo im Gleichgewicht: <b>H05 1.000 € / Z01 1.000 €</b>, chronologisch sortiert</span>
-    <span>Der Agent fasst die Korrektur transparent zusammen — nachvollziehbar im Chat</span>
-    <span>Status wandert weiter zu <b>„wartet auf Freigabe“</b></span>
+    <span>Der Agent behebt den Verstoß und <b>reicht erneut ein</b></span>
+    <span>Im Verlauf steht, was geändert wurde und warum</span>
+    <span>Ihre Mitarbeitenden behalten die volle Kontrolle über jede Änderung</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 11</div>
-    <h2>Schuldnermeinschaft — zwei Debitoren, ein Fall</h2>
+    <div class="kicker">Freigabe &amp; Export</div>
+    <h2>Keine Überraschungen beim Export</h2>
   </div>
-  <img class="shot" src="./img/11-schuldnermeinschaft.webp" alt="Fall mit zwei Debitoren und Mahnung-PDF-Vorschau" loading="lazy" />
+  <img class="shot" src="./img/06-export-vorschau.webp" alt="Export-Vorschau: die erzeugte Datei vor der Freigabe" />
   <div class="points">
-    <span>Beide echten Personen stehen als <b>Debitor 1 / Debitor 2</b> im IFF</span>
-    <span>Der komposite <b>SG-Hauptdebitor</b> („SG Müller + Müller-Brandenburger“) wird erst beim Export abgeleitet</span>
-    <span>Namenspacking respektiert das 40-Zeichen-Briefkopf-Limit — es scheitert laut statt zu stutzen</span>
+    <span>Die erzeugte Datei ist <b>vor der Freigabe sichtbar</b> — genau so, wie sie exportiert wird</span>
+    <span>Das Zielformat lässt sich auf Ihre Fachanwendung einstellen</span>
+    <span>Erst die Freigabe der Teamleitung startet den Export</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 12</div>
-    <h2>Sammelliste: eine Tabelle, drei Fälle</h2>
+    <div class="kicker">Für den Betrieb gebaut</div>
+    <h2>Zahlen statt Bauchgefühl</h2>
   </div>
-  <img class="shot" src="./img/12-sammelliste.webp" alt="Drei Fallkarten aus der XLSX-Sammelliste, rechts die Tabellenvorschau" loading="lazy" />
+  <img class="shot" src="./img/13-auswertung.webp" alt="Auswertung: Fallquote, Kosten und Vergleiche" />
   <div class="points">
-    <span>Agent und Prüf-UI lesen die XLSX über denselben <b>Tabellen-Reader</b> — identische Zeilen</span>
-    <span>Drei Forderungen werden zu <b>drei separaten Fällen</b> mit eigenen Debitoren und Belegnummern</span>
-    <span>Fensterweises Nachlesen statt alles laden — Token-Disziplin ist eingebaut</span>
+    <span>Wie viele Fälle wurden akzeptiert, was kostet ein Durchlauf</span>
+    <span>Zwei Arbeitsweisen direkt verglichen — inklusive Aussage, <b>ob der Unterschied wirklich zählt</b></span>
+    <span>Alle Auswertungen ohne Personenbezug</span>
   </div>
 </section>
 
 <section class="slide block">
   <div class="head">
-    <div class="kicker">Schritt 13</div>
-    <h2>Auswertung — A/B-Experimente mit Signifikanztest</h2>
+    <div class="kicker">Für den Betrieb gebaut</div>
+    <h2>Ihre Fachregeln bleiben konfigurierbar</h2>
   </div>
-  <img class="shot" src="./img/13-auswertung.webp" alt="Auswertung mit Metriken, Runs-pro-Tag-Diagramm und A/B-Vergleich" loading="lazy" />
+  <img class="shot" src="./img/14-verwaltung.webp" alt="Verwaltung: Kontenarten und Aufbewahrung" />
   <div class="points">
-    <span>Runs, Tokens, Kosten, Akzeptanzrate — <b>PII-frei</b> aggregiert</span>
-    <span>Variantenvergleich mit <b>z-Test</b>: „tight-budget“ signifikant besser (p ≈ 0.0074)</span>
-    <span>Seed = Vorgangs-ID: die Varianten-Zuordnung ist replay-stabil und auditierbar</span>
-  </div>
-</section>
-
-<section class="slide block">
-  <div class="head">
-    <div class="kicker">Schritt 14</div>
-    <h2>Verwaltung — Fachlichkeit bleibt konfigurierbar</h2>
-  </div>
-  <img class="shot" src="./img/14-verwaltung.webp" alt="Verwaltung mit Aufbewahrung und Ereigniscodes-Tabelle" loading="lazy" />
-  <div class="points">
-    <span><b>Ereigniscodes (H/K/Z)</b> pro Einsatzstelle editierbar — Seed-Daten, keine hart codierte Fachlogik</span>
-    <span>Aufbewahrung, KI-Modell, Export-Format, Nummern-Muster — alles zur Laufzeit änderbar</span>
-    <span>Jede Änderung landet im <b>Audit-Log</b></span>
+    <span>Kontenarten, Vorzeichen, Aufbewahrungsfristen — <b>im Nachhinein änderbar</b></span>
+    <span>Jede Änderung wird protokolliert</span>
+    <span>Kein Eingriff in den Quellcode nötig</span>
   </div>
 </section>
 
 <section class="slide title-slide">
   <div class="glow"></div>
-  <div class="kicker">Selbst fahren</div>
+  <div class="kicker">Selbst ausprobieren</div>
   <h2>Demo starten</h2>
-  <p class="lead sub" style="margin: 18px auto 0;">
-    <code style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;display:inline-block;">npm run demo</code>
-    — deterministische Skript-Runs, keine Kosten, kein Netz. Reset durch Neustart.
-    Mit <code style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;display:inline-block;">--inference-demo</code> läuft derselbe Ablauf gegen das echte Modell.
+  <p class="lead sub" style="margin: 16px auto 0;">
+    <code>npm run demo</code>&nbsp; — dieser Ablauf läuft dann live in Ihrem Browser.
+    Deterministisch und offline: dieselben Beispiele, dasselbe Ergebnis.
+    Auf Wunsch mit echter KI-Anbindung statt der Demo-Skripte.
   </p>
   <div class="grid2">
-    <div class="card"><h3>Löschkonzept</h3><p>PII-by-proxy wird mitgereinigt: Retention-Sweeper stundenlich, Einzellöschung als Art.-17-Pfad, OCR-Cache nach Inhaltshash. Siehe docs/contracts/retention.md.</p></div>
-    <div class="card"><h3>Supply Chain</h3><p>Nur Registry-Abhängigkeiten, CI installiert ohne Lifecycle-Scripts, wöchentliches Audit-Gate. Siehe docs/dependencies.md.</p></div>
-    <div class="card"><h3>Lizenz</h3><p>MIT. Die Demo-Seite liegt unter demo/ in <a href="https://github.com/hauksch/cacreha" target="_blank" rel="noreferrer">github.com/hauksch/cacreha</a>.</p></div>
+    <div class="card"><h3>Datenschutz eingebaut</h3><p>Unterlagen, Verläufe und erzeugte Fälle werden nach Frist gelöscht — die Löschregeln sind dokumentiert und werden getestet.</p></div>
+    <div class="card"><h3>Sicher verarbeitet</h3><p>Nur geprüfte Abhängigkeiten, automatische Sicherheits-Updates, keine geheimen Netzverbindungen: Der Server spricht ausschließlich den konfigurierten KI-Dienst an.</p></div>
+    <div class="card"><h3>Offen &amp; MIT-lizenziert</h3><p>Quelle und Dokumentation: <a href="https://github.com/hauksch/cacreha" target="_blank" rel="noreferrer">github.com/hauksch/cacreha</a></p></div>
   </div>
 </section>
 
