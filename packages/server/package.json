@@ -31,10 +31,12 @@
     "libxml2-wasm": "^0.7.2",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
+    "pg": "^8.23.1",
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/archiver": "^6.0.0",
+    "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "vitest": "^5.1.2"
   }
