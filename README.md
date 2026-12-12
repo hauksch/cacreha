@@ -1,5 +1,12 @@
 # casecreationharness
 
+[![ci](https://github.com/hauksch/cacreha/actions/workflows/ci.yml/badge.svg)](https://github.com/hauksch/cacreha/actions/workflows/ci.yml)
+[![audit](https://github.com/hauksch/cacreha/actions/workflows/audit.yml/badge.svg)](https://github.com/hauksch/cacreha/actions/workflows/audit.yml)
+[![pages](https://github.com/hauksch/cacreha/actions/workflows/pages.yml/badge.svg)](https://github.com/hauksch/cacreha/actions/workflows/pages.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node 22.19+](https://img.shields.io/badge/node-22.19%2B-green.svg)](https://nodejs.org)
+[![Demo](https://img.shields.io/badge/demo-hauksch.github.io%2Fcacreha-blue.svg)](https://hauksch.github.io/cacreha/)
+
 AI harness for creating German debt-collection cases (Inkasso-Fälle) from mixed-format
 inbound documents. Work items („Vorgänge“, one chat each) are explored by an LLM agent
 using a document tool suite; the agent produces a versioned intermediate format (IFF,
